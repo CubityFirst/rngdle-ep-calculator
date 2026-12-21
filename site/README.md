@@ -9,7 +9,8 @@ A sandbox for [rngdle.com](https://www.rngdle.com). Roll as many times as you
 like, or click the `??????` and type any number to see the badges and EP it
 would have earned. The Badges tab maps every badge in the game, the Grid tab
 draws all million numbers as one picture, Neighbours shows what one different
-digit would have been worth, and Luck says how lucky a roll really was. The Other
+digit would have been worth, and Luck says how lucky a roll really was.
+Achievements lists every achievement, its tiers and the titles they unlock. The Other
 tab holds the tools from the original solver that have no tab here yet.
 
 This is the front end of what was two sites. The badge engine in `src/`, reverse-
@@ -543,6 +544,39 @@ the remembered choice but does not replace it — the Badges tab still comes
 back the way you left it. The compact page widens to 64rem — the cards are
 18rem minimum, so that is three across on a desktop.
 
+## Achievements
+
+`/achievements`, and `/achievements/<id>` to jump to one (`/achievements/badge-specialist`).
+Every achievement rngdle can award, every tier of each, and the title each tier
+unlocks, grouped the way rngdle's own data tags them: daily rolls, collection
+(`source: "profile"`) and ranked (`source: "ranked"`). Hovering a tier shows
+rngdle's own wording for it ("Recorded 30 daily rolls. Missed days do not reset
+your progress."). A search box filters by name, rule, tier or title. rngdle has no
+page like this: it only shows achievements one player at a time, on a profile.
+
+Nothing in it is retyped. `vendor/rngdle-achievements.js` is the chunk rngdle
+lazy-loads for achievements, byte-for-byte, and `achievements.js` reads module
+874439 out of it through the shim: `ACHIEVEMENTS`, `SPECIALIST_TIERS` (Badge
+Specialist is six ladders, one per rarity), and the helpers rngdle uses for
+titles (`achievementTierTitle`, which knows Yearbook's "Class of <year>" and
+Rank's "· S<n>") and per-tier wording (`describeAchievement`). Achievements rngdle
+defines but does not award yet carry its `deferred` note as a "Not awarded yet"
+chip.
+
+The stickers are rngdle's too: its `achievement-sticker*` / `achievement-glyph*`
+classes from `vendor/rngdle.css`, its white die-cut SVG edge filter, its Noto
+emoji art (`vendor/achievement-emoji/`, Apache-2.0) and the two Noto Sans Symbols 2
+subsets (OFL) it sets the text glyphs in (`vendor/fonts/`, `@font-face` in
+`extra.css`). Its sticker component is React, so that one piece is redrawn from
+its source: the eight lucide icons it swaps in for symbols (loaded from the chunk
+through a stand-in for lucide's React factory, module 475254), the glyph optical
+corrections, the sizes and the filter parameters. `tools/check.cjs` pins each of
+those against the vendored chunk. The shim gained `e.v` for this chunk, whose
+next/font modules export a single value.
+
+Ten labelled tabs need a ~1,460px window, so the nav folds its labels away
+below 1,480px (it was 1,360px with nine).
+
 ## Profiles
 
 Fourth page (`/u`, then `/u/<name>`) — rngdle's own URL for a player. It draws
@@ -715,13 +749,15 @@ node tools/snapshot.cjs      # research/rngdle-<date> + research/rngdle-dump-<da
 
 The report lists what changed upstream since the previous snapshot and what
 `src/index.js` now disagrees with; the `ingest-bundle` skill in `.claude/skills/` is
-the porting procedure. Then re-scrape the two files this front end vendors:
+the porting procedure. Then re-scrape the files this front end vendors:
 
 ```bash
 node tools/refresh.cjs
 ```
 
-That rewrites `vendor/` and rebuilds `style.css`. Then rebuild the two derived
+That rewrites `vendor/` (the engine chunk, the stylesheet, and the lazy
+achievements chunk with its emoji art, found by following the chunk names the
+page's chunks mention) and rebuilds `style.css`. Then rebuild the two derived
 indexes and verify everything agrees:
 
 ```bash
@@ -744,7 +780,7 @@ there, `node tools/check.cjs` re-checks the catalogue.
 | `app.js` | the sandbox page |
 | `extra.css` | fonts, rngdle's styled-jsx keyframes, a few utilities its bundle omits |
 | `style.css` | built: `extra.css` + `vendor/rngdle.css` |
-| `ep.js` | the EP -> Number page, and the routing for all twelve views |
+| `ep.js` | the EP -> Number page, and the routing for all thirteen views |
 | `analysis.js` | the Analysis page |
 | `grid.js` | the Grid page |
 | `neighbours.js` | the Neighbours page |
@@ -752,6 +788,7 @@ there, `node tools/check.cjs` re-checks the catalogue.
 | `badges.js` | the Badges map and the per-badge page |
 | `profile.js` | the Profiles page |
 | `other.js` | the Other tab: the legacy tools' gallery |
+| `achievements.js` | the Achievements tab |
 | `src/worker.js` | the `/api/rolls` proxy, `/u/<names>/raw` (the profile as CSV), `/badges/raw` (the badge list as CSV) and the legacy mount; everything else falls through to the assets |
 | `src/index.js` etc. | the engine and the legacy tools - the root README |
 | `ep-table.bin.gz` | precomputed EP for every number, built by `tools/` |

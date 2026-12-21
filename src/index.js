@@ -2887,7 +2887,7 @@ const FRONT_END = '';
 
 // Paths the front end owns. A link the legacy pages emit (/n/123, /grid/pronic,
 // /other) redirects there rather than 404ing when this module is browsed on its own.
-const FRONT_END_PATHS = /^\/(?:$|beta\/?$|n\/\d|other$|analysis$|ep$|(?:grid|neighbours|luck|badges|u)(?:\/|$))/;
+const FRONT_END_PATHS = /^\/(?:$|beta\/?$|n\/\d|other$|analysis$|ep$|(?:grid|neighbours|luck|badges|achievements|u)(?:\/|$))/;
 
 // Old URL -> its home on the new front end. `/?n=696969` is `/n/696969` there and the old
 // /beta index is the "Other" tab; everything else keeps its path, which rngdle.tools

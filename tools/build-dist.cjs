@@ -21,12 +21,19 @@ const FILES = [
   "neighbours.js",
   "luck.js",
   "other.js",
+  "achievements.js",
   "engine-shim.js",
   "style.css",              // already contains vendor/rngdle.css
   "ep-table.bin.gz",
   "badge-table.bin.gz",
   "badge-table.ids.json",   // row order of the above, for the legacy tools
   "vendor/rngdle-engine.js",
+  "vendor/rngdle-achievements.js",
+  // The Achievements tab's art: rngdle's Noto emoji stickers and the two Noto
+  // Sans Symbols 2 subsets its glyphs are set in. Listed from disk, since
+  // tools/refresh.cjs re-fetches them by whatever rngdle currently awards.
+  ...["achievement-emoji", "fonts"].flatMap(dir =>
+    fs.readdirSync(path.join(ROOT, "vendor", dir)).sort().map(f => `vendor/${dir}/${f}`)),
 ];
 
 // Empty dist/ rather than remove it: a running `cf dev` holds the

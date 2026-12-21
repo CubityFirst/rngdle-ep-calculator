@@ -63,13 +63,14 @@
 }
 .nav-tab:hover { background-color: var(--surface-raised); color: var(--prose) }
 .nav-tab.is-active { background-color: var(--surface-raised); color: var(--prose) }
-/* Nine tabs with labels need ~1,200px beside the theme toggle and the Real
-   Game button. Under that only the active tab keeps its name; the rest fold
+/* Ten tabs with labels need a ~1,460px window beside the theme toggle and the
+   Real Game button (measured with Achievements added; nine fit under 1,360px).
+   Under that only the active tab keeps its name; the rest fold
    their label away to the icon and slide it open again on hover or focus,
    like an accordion (each also carries its name as a title, set by ep.js).
    rngdle's own markup hides the labels under sm; this overrides that too, so
    a phone still shows which tab it is on. */
-@media (max-width: 1359px) {
+@media (max-width: 1479px) {
   .nav-tab { gap: 0 }
   .nav-tab > span {
     display: inline-block !important;
@@ -85,7 +86,7 @@
     opacity: 1;
   }
 }
-/* Even as icons alone, nine tabs are wider than a phone (390px measured 416px).
+/* Even as icons alone, the tabs are wider than a phone (390px measured 416px).
    The strip scrolls sideways inside the header rather than widening the page,
    with its scrollbar hidden; each tab keeps its size instead of being squeezed. */
 #nav { min-width: 0; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch }
@@ -536,3 +537,56 @@ html, body { background-color: var(--site-bg) }
 .pr-table .pr-poem { cursor: help; color: var(--prose-3) }
 /* Several names in the profile heading: the "+" between them steps back. */
 #profile-name .plus { color: var(--prose-3); font-weight: 400; margin: 0 .35rem }
+
+/* Achievements tab. The stickers are rngdle's own classes (vendor/rngdle.css);
+   this is the catalogue around them. The two faces below are the Noto Sans
+   Symbols 2 subsets rngdle serves for its sticker glyphs (◆ ❧ ⇄ ↯ 🕮), copied
+   from its lazy stylesheet with the paths pointed at vendor/fonts/. They only
+   load where that family is asked for, i.e. on this tab. */
+@font-face{font-family:"Noto Sans Symbols 2";font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/0fe6ca4ece602824-s.b5ecfce3.woff2)format("woff2");unicode-range:U+302-303,U+305,U+307-308,U+310,U+312,U+315,U+31A,U+326-327,U+32C,U+32F-330,U+332-333,U+338,U+33A,U+346,U+34D,U+391-3A1,U+3A3-3A9,U+3B1-3C9,U+3D1,U+3D5-3D6,U+3F0-3F1,U+3F4-3F5,U+2016-2017,U+2034-2038,U+203C,U+2040,U+2043,U+2047,U+2050,U+2057,U+205F,U+2070-2071,U+2074-209F,U+20D0-20DC,U+20E1,U+20E5-20EF,U+2100-2112,U+2114-2115,U+2117-2121,U+2123-214F,U+2190,U+2192,U+2194-21AE,U+21B0-21E5,U+21F1-21F2,U+21F4-2211,U+2213-2214,U+2216-22FF,U+2308-230B,U+2310,U+2319,U+231C-2321,U+2336-237A,U+237C,U+2395,U+239B-23B7,U+23D0,U+23DC-23E1,U+2474-2475,U+25AF,U+25B3,U+25B7,U+25BD,U+25C1,U+25CA,U+25CC,U+25FB,U+266D-266F,U+27C0-27FF,U+2900-2AFF,U+2B0E-2B11,U+2B30-2B4C,U+2BFE,U+3030,U+FF5B,U+FF5D,U+1D400-1D7FF,U+1EE??}
+@font-face{font-family:"Noto Sans Symbols 2";font-style:normal;font-weight:400;font-display:swap;src:url(/vendor/fonts/cdb63f57cae5f8e7-s.b353b386.woff2)format("woff2");unicode-range:U+1-C,U+E-1F,U+7F-9F,U+20DD-20E0,U+20E2-20E4,U+2150-218F,U+2190,U+2192,U+2194-2199,U+21AF,U+21E6-21F0,U+21F3,U+2218-2219,U+2299,U+22C4-22C6,U+2300-243F,U+2440-244A,U+2460-24FF,U+25A0-27BF,U+28??,U+2921-2922,U+2981,U+29BF,U+29EB,U+2B??,U+4DC0-4DFF,U+FFF9-FFFB,U+10140-1018E,U+10190-1019C,U+101A0,U+101D0-101FD,U+102E0-102FB,U+10E60-10E7E,U+1D2C0-1D2D3,U+1D2E0-1D37F,U+1F0??,U+1F100-1F1AE,U+1F1E6-1F1FF,U+1F30D-1F30F,U+1F315,U+1F31C,U+1F31E,U+1F320-1F32C,U+1F336,U+1F378,U+1F37D,U+1F382,U+1F393-1F39F,U+1F3A7-1F3A8,U+1F3AC-1F3AF,U+1F3C2,U+1F3C4-1F3C6,U+1F3CA-1F3CE,U+1F3D4-1F3E0,U+1F3ED,U+1F3F1-1F3F3,U+1F3F5-1F3F7,U+1F408,U+1F415,U+1F41F,U+1F426,U+1F43F,U+1F441-1F442,U+1F444,U+1F446-1F449,U+1F44C-1F44E,U+1F453,U+1F46A,U+1F47D,U+1F4A3,U+1F4B0,U+1F4B3,U+1F4B9,U+1F4BB,U+1F4BF,U+1F4C8-1F4CB,U+1F4D6,U+1F4DA,U+1F4DF,U+1F4E3-1F4E6,U+1F4EA-1F4ED,U+1F4F7,U+1F4F9-1F4FB,U+1F4FD-1F4FE,U+1F503,U+1F507-1F50B,U+1F50D,U+1F512-1F513,U+1F53E-1F54A,U+1F54F-1F5FA,U+1F610,U+1F650-1F67F,U+1F687,U+1F68D,U+1F691,U+1F694,U+1F698,U+1F6AD,U+1F6B2,U+1F6B9-1F6BA,U+1F6BC,U+1F6C6-1F6CF,U+1F6D3-1F6D7,U+1F6E0-1F6EA,U+1F6F0-1F6F3,U+1F6F7-1F6FC,U+1F700-1F80B,U+1F810-1F847,U+1F850-1F859,U+1F860-1F887,U+1F890-1F8AD,U+1F8B0-1F8BB,U+1F8C0-1F8C1,U+1F8D0-1F8D8,U+1F900-1F90B,U+1F93B,U+1F946,U+1F984,U+1F996,U+1F9E9,U+1FA00-1FA6F,U+1FA70-1FA7C,U+1FA80-1FAC6,U+1FAC8,U+1FACC-1FADD,U+1FADF-1FAEB,U+1FAEF-1FAFA,U+1FB??}
+.ach-bar {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+  padding: .6rem 0; border-bottom: 1px solid var(--outline);
+  background: linear-gradient(var(--site-bg) 85%, transparent);
+}
+#ach-search { flex: 1 1 16rem; min-width: 10rem; max-width: 28rem }
+#ach-search, #ach-search::placeholder { text-transform: none }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: .75rem; align-items: start }
+.ach-card { display: flex; flex-direction: column; gap: .55rem; padding: .8rem .9rem .9rem; scroll-margin-top: 4.5rem; transition: box-shadow .3s }
+.ach-card.is-target { box-shadow: 0 0 0 3px color-mix(in srgb, var(--outline-strong) 55%, transparent) }
+.ach-head { display: flex; align-items: center; gap: .7rem; min-width: 0 }
+.ach-mark { flex: 0 0 auto; display: inline-flex; border-radius: .5rem }
+.ach-heading { min-width: 0 }
+.ach-name { font-weight: 600; line-height: 1.3; text-transform: none; letter-spacing: normal }
+.ach-meta { margin-top: .1rem }
+.ach-soon { display: inline-block; padding: .05rem .45rem; border-radius: 4px; border: 1px dashed var(--outline-strong); color: var(--prose-2); cursor: help }
+.ach-desc { margin: 0; line-height: 1.5 }
+.ach-note { margin: 0; line-height: 1.5 }
+/* The ladder: step, what it takes, and the title it unlocks, one rung a row. */
+.ach-ladder { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--outline-subtle) }
+.ach-tier {
+  display: grid; grid-template-columns: 1.5rem 1fr auto; align-items: center; gap: .6rem;
+  padding: .38rem .1rem; border-bottom: 1px solid var(--outline-subtle); cursor: help;
+  font-size: .85rem; text-transform: none; letter-spacing: normal;
+}
+.ach-tier:last-child { border-bottom: 0 }
+.ach-tier:hover { background-color: var(--surface-raised) }
+.ach-step { text-align: center; font-size: .75rem; font-variant-numeric: tabular-nums }
+.ach-label { min-width: 0 }
+.ach-done { margin-left: .45rem; font-size: .62rem }
+.ach-title {
+  justify-self: end; text-align: right; padding: .1rem .5rem; border-radius: 9999px;
+  background-color: var(--surface-dim); border: 1px solid var(--outline-subtle); color: var(--prose);
+  font-style: italic; text-transform: none; letter-spacing: normal; white-space: nowrap;
+}
+.ach-title:empty { display: none }
+/* Rank's rungs lead with the season coin in that rarity's colour. */
+.ach-tier-coin { grid-template-columns: 2rem 1fr auto; padding-top: .1rem; padding-bottom: .1rem }
+.ach-tier-coin .ach-step .achievement-sticker { width: 2rem !important; height: 2rem !important; font-size: 20px !important }
+/* Badge Specialist: one ladder per rarity. */
+.ach-card-wide { grid-column: 1 / -1 }
+.ach-rarities { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .9rem 1.5rem }
+.ach-rarity-head { display: flex; align-items: center; gap: .3rem; margin-bottom: .25rem }
+.ach-rarity-head .achievement-sticker { width: 2rem !important; height: 2rem !important; font-size: 20px !important }
+.ach-rarity-pill { padding: .1rem .5rem; border-radius: 4px; font-size: .62rem }
