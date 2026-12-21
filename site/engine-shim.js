@@ -2,6 +2,8 @@
    Turbopack runtime shim — just enough to instantiate rngdle's own badge
    engine (vendor/rngdle-engine.js is rngdle's chunk, byte-for-byte). Running the
    real engine instead of a reimplementation is what makes this sandbox exact.
+   The achievements chunk (vendor/rngdle-achievements.js) registers here too;
+   achievements.js loads from it on its own, so nothing below touches it.
    Shared by the page (app.js) and the tools/ scripts.
    --------------------------------------------------------------------------- */
 const factories = new Map(), namespaces = new Map(), started = new Set();
@@ -35,6 +37,11 @@ function load(id) {
           Object.defineProperty(t, name, { get, enumerable: true, configurable: true });
           i += isConst ? 3 : 2;
         }
+      },
+      // A module whose exports are one value (next/font's loaders in the
+      // achievements chunk); importing it reads that value as `default`.
+      v: value => {
+        Object.defineProperty(ns(owner), "default", { value, enumerable: true, configurable: true });
       },
     });
   }

@@ -183,7 +183,7 @@ console.log("ok  finale glow + palettes for all " + TIERS.length + " tiers");
   assert.ok(/\bASSETS:\s*bindings\.assets\(\)/.test(cfConfig), "the asset binding must be named ASSETS");
   assert.ok(!fs.existsSync(path.join(REPO, "wrangler.toml")), "wrangler.toml is back - the Worker config is cloudflare.config.ts now, and a second copy only drifts");
   const dist = fs.readFileSync(path.join(REPO, "tools/build-dist.cjs"), "utf8");
-  for (const f of ["badges.js", "profile.js", "analysis.js", "grid.js", "neighbours.js", "luck.js", "other.js", "badge-table.bin.gz"]) {
+  for (const f of ["badges.js", "profile.js", "analysis.js", "grid.js", "neighbours.js", "luck.js", "other.js", "achievements.js", "vendor/rngdle-achievements.js", "badge-table.bin.gz"]) {
     assert.ok(dist.includes(`"${f}"`), `${f} is missing from the dist allowlist`);
   }
   // Several players pool through /u/a,b,c, and the roll history has the same
@@ -266,7 +266,7 @@ console.log("ok  EP->Number spot values");
 // earlier one (analysis.js once shadowed app.js's badgeGroups and the sandbox
 // lost its badge cards); a duplicate const/let throws before the page runs.
 {
-  const scripts = ["engine-shim.js", "app.js", "badges.js", "profile.js", "ep.js", "analysis.js", "grid.js", "neighbours.js", "luck.js", "other.js"];
+  const scripts = ["engine-shim.js", "app.js", "badges.js", "profile.js", "ep.js", "analysis.js", "grid.js", "neighbours.js", "luck.js", "other.js", "achievements.js"];
   const seen = new Map();
   for (const f of scripts) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -401,6 +401,79 @@ console.log("ok  EP->Number spot values");
   const pMythicYear = 1 - Math.pow(cdf(lows[6] - .5), 365);
   assert.ok(pMythicYear > .9 && pMythicYear < 1, `a year of rolls should nearly always find a mythic, got ${pMythicYear}`);
   console.log(`ok  luck: markup, /luck route, profile link, tier shares sum to 1, a year's best ${quantile(Math.pow(.5, 1 / 365)).toLocaleString()} EP, P(mythic in a year) ${(100 * pMythicYear).toFixed(1)}%`);
+}
+
+// --- Achievements ----------------------------------------------------------
+// The catalogue is rngdle's lazy achievements chunk, vendored byte-for-byte and
+// read through the shim. Pin the markup and route, that the chunk still exports
+// what the tab reads, that every emoji sticker has its art and every glyph its
+// font, and that what achievements.js copied out of rngdle's React sticker
+// component (icons, optical corrections, sizes, edge filters) still matches it.
+{
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  for (const id of ["view-achievements", "ach-total", "ach-summary", "ach-search", "ach-count", "ach-sections", "ach-empty"]) {
+    assert.ok(html.includes(`id="${id}"`), `index.html is missing #${id} for the Achievements tab`);
+  }
+  assert.ok(html.includes('data-view="achievements"'), "index.html has no Achievements nav tab");
+  assert.ok(html.includes('<script src="/achievements.js" defer></script>'), "index.html does not load achievements.js");
+  // The chunk has to register before the shim collects factories.
+  assert.ok(html.indexOf("/vendor/rngdle-achievements.js") > 0 && html.indexOf("/vendor/rngdle-achievements.js") < html.indexOf("/engine-shim.js"),
+    "index.html must load vendor/rngdle-achievements.js before engine-shim.js");
+  const epSrc = fs.readFileSync(path.join(ROOT, "ep.js"), "utf8");
+  assert.ok(epSrc.includes("showAchievements("), "ep.js no longer routes /achievements to the Achievements tab");
+
+  const chunk = fs.readFileSync(path.join(ROOT, "vendor/rngdle-achievements.js"), "utf8");
+  const actx = vm.createContext({ console });
+  actx.globalThis = actx;
+  // Both chunks, as the page loads them: the shim instantiates the engine as it runs.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "vendor/rngdle-engine.js"), "utf8"), actx);
+  vm.runInContext(chunk, actx);
+  const achSrc = fs.readFileSync(path.join(ROOT, "achievements.js"), "utf8");
+  // The stand-in and the loads exactly as achievements.js writes them.
+  const head = achSrc.slice(achSrc.indexOf("factories.set(475254"), achSrc.indexOf("// ... the optical corrections"));
+  const A = vm.runInContext(shim + ";" + head + ";({ ACH, icons: Object.fromEntries(Object.entries(ACH_ICONS).map(([k, f]) => [k, f()])) })", actx);
+  const defs = A.ACH.ACHIEVEMENTS;
+  assert.ok(Array.isArray(defs) && defs.length >= 30, `the achievements chunk exports ${defs && defs.length} achievements`);
+  for (const fn of ["describeAchievement", "achievementTierTitle", "achievementRuleText", "achievementEmojiCodepoint"]) {
+    assert.strictEqual(typeof A.ACH[fn], "function", `the achievements chunk no longer exports ${fn}`);
+  }
+  assert.deepStrictEqual(Array.from(A.ACH.RARITY_SCOPES), ["common", "uncommon", "rare", "epic", "anomaly", "mythic"], "RARITY_SCOPES moved");
+  for (const r of A.ACH.RARITY_SCOPES) assert.ok(A.ACH.SPECIALIST_TIERS[r]?.length, `no Badge Specialist ladder for ${r}`);
+  for (const d of defs) {
+    assert.ok(d.rule === "badge-level" || d.tiers.length, `${d.id} has no tiers`);
+    const cp = A.ACH.achievementEmojiCodepoint(d.id);
+    if (cp) assert.ok(fs.existsSync(path.join(ROOT, `vendor/achievement-emoji/${cp}.svg`)), `vendor/achievement-emoji/${cp}.svg (${d.id}) is missing - run tools/refresh.cjs`);
+  }
+  // The icons resolve through the shim, and rngdle still maps the same ids to them.
+  const iconMap = /k=\{("when-you-see-it"[^}]*)\}/.exec(chunk);
+  assert.ok(iconMap, "rngdle's AchievementSymbol icon map moved");
+  for (const [id, icon] of Object.entries(A.icons)) {
+    assert.ok(icon && icon.nodes && icon.nodes.length, `the ${id} icon did not load`);
+    const want = icon.name.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());   // trash-2 -> Trash2
+    assert.ok(new RegExp(`"?${id}"?:\\w\\.${want}\\b`).test(iconMap[1]), `rngdle no longer draws ${id} as ${want}`);
+  }
+  assert.strictEqual(iconMap[1].split(",").length, Object.keys(A.icons).length, "rngdle's icon map changed size");
+  // Optical corrections, sizes and edge filter parameters copied from the chunk.
+  for (const m of achSrc.matchAll(/^  "?([\w-]+)"?: \{ scale: ([\d.]+), y: "([\d.]+em)" \},$/gm)) {
+    const [, id, scale, y] = m;
+    assert.ok(chunk.includes(`${/-/.test(id) ? `"${id}"` : id}:{scale:${scale.replace(/^0\./, ".")},y:"${y}"}`), `the ${id} glyph correction no longer matches rngdle`);
+  }
+  assert.ok(chunk.includes('sm:{art:32,box:48,edge:"s"}') && chunk.includes('md:{art:48,box:56,edge:"m"}'), "rngdle's sticker sizes changed");
+  assert.ok(chunk.includes("achievement-sticker-${n?\"gold\":\"cut\"}-${i}"), "rngdle's sticker filter ids changed");
+  // Every text glyph has a font face covering it.
+  const css = fs.readFileSync(path.join(ROOT, "extra.css"), "utf8");
+  const faces = [...css.matchAll(/@font-face\{font-family:"Noto Sans Symbols 2";[^}]*url\(\/(vendor\/fonts\/[^)]+)\)[^}]*unicode-range:([^;}]*)/g)];
+  assert.strictEqual(faces.length, 2, "extra.css should carry the two Noto Sans Symbols 2 faces");
+  const covered = cp => faces.some(([, , r]) => r.split(",").some(part => {
+    const x = part.trim().replace(/^U\+/, "");
+    const [lo, hi] = x.includes("?") ? [x.replace(/\?/g, "0"), x.replace(/\?/g, "F")] : x.split("-");
+    return cp >= parseInt(lo, 16) && cp <= parseInt(hi || lo, 16);
+  }));
+  for (const [, file] of faces) assert.ok(fs.existsSync(path.join(ROOT, file)), `${file} is missing`);
+  const glyphs = defs.filter(d => !A.ACH.achievementEmojiCodepoint(d.id) && !A.icons[d.id] && d.id !== "season-rank");
+  for (const d of glyphs) assert.ok(covered(d.symbol.codePointAt(0)), `no vendored font covers ${d.id}'s glyph ${d.symbol}`);
+  const tiers = defs.reduce((n, d) => n + (d.rule === "badge-level" ? Object.values(A.ACH.SPECIALIST_TIERS).flat().length : d.tiers.length), 0);
+  console.log(`ok  achievements: ${defs.length} achievements, ${tiers} tiers, ${Object.keys(A.icons).length} icons, ${glyphs.length} text glyphs, all art vendored; sticker values match rngdle's`);
 }
 
 // --- Other -----------------------------------------------------------------

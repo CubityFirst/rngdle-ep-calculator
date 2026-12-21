@@ -192,6 +192,7 @@ const VIEWS = {
   neighbours: { path: "/neighbours", title: "Neighbours · RNGdle Tools" },
   luck: { path: "/luck", title: "Luck · RNGdle Tools" },
   badges: { path: "/badges", title: "Badges · RNGdle Tools" },
+  achievements: { path: "/achievements", title: "Achievements · RNGdle Tools" },
   profiles: { path: "/u", title: "Profiles · RNGdle Tools" },
   other: { path: "/other", title: "Other · RNGdle Tools" },
   credits: { path: "/credits", title: "Credits · RNGdle Tools" },
@@ -241,6 +242,8 @@ function showView(path, layoutHint) {
   const nbNum = /^\/neighbours\/(\d{1,6})$/.exec(clean);
   // The Luck tab's players, one or several comma-separated, as /u takes them.
   const luckWho = /^\/luck\/([A-Za-z0-9_-]{1,40}(?:,[A-Za-z0-9_-]{1,40})*)$/.exec(clean);
+  // One achievement's card on the Achievements tab (achievements.js scrolls to it).
+  const achId = /^\/achievements\/([a-z0-9-]+)$/.exec(clean);
   // A badge slug that names nothing falls back to the map rather than the roll
   // page — a stale link should land somewhere related.
   const badge = slug ? showBadge(slug[1]) : null;
@@ -250,6 +253,7 @@ function showView(path, layoutHint) {
     : gridSub ? "grid"
     : nbNum ? "neighbours"
     : luckWho ? "luck"
+    : achId ? "achievements"
     : VIEW_BY_PATH[clean] || "sandbox";
   epEl("view-sandbox").hidden = view !== "sandbox";
   epEl("view-ep").hidden = view !== "ep";
@@ -259,6 +263,7 @@ function showView(path, layoutHint) {
   epEl("view-luck").hidden = view !== "luck";
   epEl("view-badges").hidden = view !== "badges";
   epEl("view-badge").hidden = view !== "badge";
+  epEl("view-achievements").hidden = view !== "achievements";
   epEl("view-profiles").hidden = view !== "profiles";
   epEl("view-profile").hidden = view !== "profile";
   epEl("view-other").hidden = view !== "other";
@@ -292,6 +297,7 @@ function showView(path, layoutHint) {
     if (view === "profile") { scrollTo(0, 0); showProfile(who[1].split(","), new URLSearchParams(query).get("layout") || layoutHint); }
     // other.js loads after this file, as the others do.
     if (view === "other" && typeof showOther === "function") showOther();
+    if (view === "achievements" && typeof showAchievements === "function") showAchievements(achId ? achId[1] : null);
     if (view === "credits") scrollTo(0, 0);
   } else if (num) {
     openNumber(Math.min(Number(num[1]), MAX_N));
