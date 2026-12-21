@@ -58,6 +58,20 @@ The deploy target is `rng.cubityfir.st`. When rngdle's own bundle changes, `npm 
 refresh` re-vendors it into `site/vendor/` and `npm run ep-table` rebuilds the two
 shipped indexes; `npm run check` proves they agree (see `site/README.md`).
 
+### Run in Docker
+
+```bash
+docker compose up --build   # http://localhost:8787
+```
+
+The image runs `serve.mjs` under plain Node - no cf, wrangler or Cloudflare account. It
+holds only `package.json`, `serve.mjs`, `src/` and `site/` (`.dockerignore` is an
+allow-list), runs as the `node` user, and sets `SERVE_HOST=0.0.0.0` so the published
+port reaches it (outside a container `serve.mjs` stays on 127.0.0.1). As with `npm run
+serve` there is no D1, so the palette gallery answers 503 "not configured"; everything
+else behaves as in production. To publish on another host port, change the left side of
+the compose port mapping (`"3000:8787"`).
+
 ## Legacy lab (`/beta/<tool>`, `/chains`)
 
 The tools that have no tab on rngdle.tools yet, all in `src/beta.js` (and `/chains` in
