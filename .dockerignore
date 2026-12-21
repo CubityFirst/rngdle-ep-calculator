@@ -1,5 +1,9 @@
-node_modules
-.git
-.wrangler
-.dev.vars
-*.log
+# Allow-list: the image needs only what serve.mjs loads. Everything else stays out of
+# the build context - in particular research/* (local prod blobs and third-party
+# harnesses) and the dated transcript .txt files, which .gitignore keeps out of git
+# but which sit in a working checkout. Keep this in step with the Dockerfile's COPYs.
+*
+!package.json
+!serve.mjs
+!src/
+!site/

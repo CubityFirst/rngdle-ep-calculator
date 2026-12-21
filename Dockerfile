@@ -1,26 +1,29 @@
 # Runs the Worker's fetch handler under plain node:http (serve.mjs) instead of the
-# Cloudflare Workers runtime. This is a convenience path for people who don't want
-# wrangler/a Cloudflare account - see README "Run it locally" for the tradeoffs.
+# Cloudflare Workers runtime - for running the site without cf/wrangler or a
+# Cloudflare account. See README "Run in Docker" for what this path can't do.
 #
-# Not used by `npm run deploy`: that still goes through `wrangler deploy` directly.
+# Not used by `npm run deploy`, which still goes through `cf deploy`.
 #
-# The D1-backed palette gallery (/api/palettes, src/gallery.js) isn't available here -
-# serve.mjs passes an empty env, so those routes report themselves "not configured"
-# rather than serving real data. Everything else (the calculator, /badges, /grid,
-# /chains, /beta tools) is unaffected.
+# The D1-backed palette gallery (/api/palettes, src/gallery.js) isn't available here:
+# serve.mjs passes no D1 binding, so those routes answer 503 "not configured".
+# Everything else (the front end in site/, /chains, the /beta tools, /api) is unaffected.
 FROM node:26-alpine
 
 WORKDIR /app
 
-# Only devDependencies (wrangler) exist in package.json; --omit=dev keeps the image
-# free of it since serve.mjs never invokes wrangler.
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# No npm install: serve.mjs needs no packages (cf and wrangler are devDependencies it
+# never touches). package.json still has to be here - its "type": "module" is what
+# lets node load src/*.js as ES modules. .dockerignore keeps the context to these.
+COPY --chown=node:node package.json serve.mjs ./
+COPY --chown=node:node src ./src
+COPY --chown=node:node site ./site
 
-COPY . .
+USER node
 
-ENV HOST=0.0.0.0
+ENV SERVE_HOST=0.0.0.0
 ENV PORT=8787
 EXPOSE 8787
 
-CMD ["npm", "run", "serve"]
+# node directly rather than `npm run serve`, so the stop signal reaches the server
+# (serve.mjs exits on SIGTERM/SIGINT) instead of an npm -> sh -> node chain.
+CMD ["node", "serve.mjs"]

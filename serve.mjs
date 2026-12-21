@@ -3,10 +3,15 @@
 // a file when there is one, the app shell for anything else, the way Workers Static
 // Assets does with notFoundHandling: "single-page-application". Unlike
 // `cf dev`, this has no interactive hotkey loop, so it survives as a detached
-// background process. Binds to 127.0.0.1 (localhost only).
+// background process. Binds to 127.0.0.1 (localhost only) unless SERVE_HOST says
+// otherwise.
 //
-//   node serve.mjs            # http://127.0.0.1:8787
+//   node serve.mjs                      # http://127.0.0.1:8787
 //   PORT=3000 node serve.mjs
+//   SERVE_HOST=0.0.0.0 node serve.mjs   # all interfaces - the Dockerfile sets this
+//
+// SERVE_HOST rather than HOST: shells (tcsh) and CI images export HOST for their own
+// purposes, and picking that up would quietly expose a dev server meant to be local.
 //
 // Bindings: this passes no D1, so the palette gallery (/api/palettes, src/gallery.js)
 // answers 503 "not configured" - every other route is storage-free and behaves exactly
@@ -22,6 +27,7 @@ import { join, extname, normalize } from 'node:path';
 import worker from './src/worker.js';
 
 const port = Number(process.env.PORT) || 8787;
+const host = process.env.SERVE_HOST || '127.0.0.1';
 const SITE = new URL('./site/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -65,9 +71,18 @@ http.createServer(async (req, res) => {
     res.statusCode = 500;
     res.end(`Internal error: ${e.message}`);
   }
-}).listen(port, '127.0.0.1', () => {
-  console.log(`RNGdle sandbox running on http://127.0.0.1:${port}`);
+}).listen(port, host, () => {
+  // A wildcard bind isn't an address a browser can open; inside a container it isn't
+  // even the host-side port, so name the interface and point at localhost instead.
+  const wildcard = host === '0.0.0.0' || host === '::';
+  console.log(wildcard
+    ? `RNGdle sandbox listening on all interfaces, port ${port} (http://localhost:${port})`
+    : `RNGdle sandbox running on http://${host.includes(':') ? `[${host}]` : host}:${port}`);
 });
+
+// As a container's PID 1, node gets no default SIGTERM/SIGINT handling, so `docker
+// stop` would wait out its grace period and SIGKILL. Nothing here needs flushing.
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0));
 
 function collect(req) {
   return new Promise((resolve, reject) => {
