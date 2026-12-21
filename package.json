@@ -1,15 +1,23 @@
 {
   "name": "rngdle-ep-calculator",
   "version": "1.0.0",
-  "description": "Cloudflare Worker that returns total EP + badges for any number 0..999999",
+  "description": "RNGdle sandbox: the front end (site/), the badge engine and the legacy tools, one Cloudflare Worker",
   "type": "module",
   "scripts": {
     "serve": "node serve.mjs",
-    "dev": "wrangler dev",
+    "dev": "cf dev",
+    "db:local": "node tools/local-d1.cjs schema.sql",
+    "db:remote": "wrangler d1 execute rngdle --file=schema.sql --remote",
     "gen": "node research/gen-snapshot.mjs",
+    "check": "node tools/check.cjs",
+    "build": "node tools/build-dist.cjs",
+    "refresh": "node tools/refresh.cjs",
+    "snapshot": "node tools/snapshot.cjs",
+    "parity": "node tools/parity.cjs",
+    "ep-table": "node tools/build-ep-table.cjs",
     "predeploy": "node research/gen-snapshot.mjs",
-    "deploy": "wrangler deploy",
-    "test": "node test/test.mjs",
+    "deploy": "cf deploy",
+    "test": "node test/test.mjs && node test/raw.mjs",
     "test:browser": "node test/browser.mjs",
     "test:deploy": "node test/browser.mjs --bundle",
     "test:supersession": "node test/supersession.mjs",
@@ -17,6 +25,7 @@
     "test:gallery-ui": "node test/gallery-ui.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.124.0"
+    "cf": "^1.0.0-beta.19",
+    "wrangler": "^4.156.0"
   }
 }
