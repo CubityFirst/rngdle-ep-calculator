@@ -79,6 +79,18 @@ const PAGES = ['/chains', '/beta/atlas', '/beta/projections', '/beta/spectrum', 
   '/beta/pairs', '/beta/oracle', '/beta/collection',
   '/beta/collector', '/beta/anatomy', '/beta/economy', '/beta/species', '/beta/boxes'];
 
+// A toolbar menu with two options is drawn as a switch (SEG_JS in src/beta.js): the select
+// stays in the page, hidden, so press the button a person would and check the select followed.
+async function flip(p, id, value) {
+  const i = await p.$eval(id, (s, v) => [...s.options].findIndex(o => o.value === v), value);
+  await p.click(`${id} + .an-seg button:nth-child(${i + 1})`);
+  const now = await p.$eval(id, s => s.value);
+  if (now !== value) throw new Error(`the switch left ${id} on ${now}`);
+}
+
+// The Digit Oracle's pattern, read off the column heads: a digit where locked, else '?'.
+const pattern = p => p.$$eval('#board .chead', e => e.map(x => x.textContent.trim()[0]).join(''));
+
 const INTERACTIONS = {
   // The Box Lab draws no data of its own - it restyles one number - so what is worth
   // holding here is that every control still changes what is on screen, that prod's
@@ -323,7 +335,7 @@ const INTERACTIONS = {
       return `${checks.length} badges match examples.gen.js`;
     }],
     ['sort', p => p.selectOption('#sort', 'spread').then(() => 'ok')],
-    ['brightness', p => p.selectOption('#norm', 'abs').then(() => 'ok')],
+    ['brightness', p => flip(p, '#norm', 'abs').then(() => 'ok')],
     ['click stripe', async p => {
       const [x, y] = await p.$eval('#spec', e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + 40]; });
       await p.mouse.click(x, y);
@@ -355,16 +367,49 @@ const INTERACTIONS = {
   ],
 
   '/beta/oracle': [
-    ['lock best', p => p.click('#greedy').then(() => p.waitForTimeout(600)).then(() => p.textContent('#pattern'))],
-    ['metric', p => p.selectOption('#metric', 'top').then(() => p.$eval('#board .cell.live em', e => e.textContent))],
-    ['click cell', p => p.click('#board .cell.live').then(() => p.waitForTimeout(600)).then(() => p.textContent('#pattern'))],
+    ['lock best', async p => {
+      await p.click('#greedy');
+      await p.waitForTimeout(600);
+      const got = await pattern(p);
+      if (got.replace(/\?/g, '').length !== 1) throw new Error(`want one locked digit, board says ${got}`);
+      return got;
+    }],
+    // A locked column once took a class Tailwind also defines, went position:fixed and
+    // landed on top of the first one.
+    ['locked column stays put', async p => {
+      const xs = await p.$$eval('#board .col', e => e.map(x => Math.round(x.getBoundingClientRect().left)));
+      if (xs.length !== 6 || xs.some((x, i) => i && x <= xs[i - 1])) throw new Error(`columns at ${xs.join(', ')}`);
+      return `6 columns at ${xs.join(', ')}`;
+    }],
+    ['metric', p => flip(p, '#metric', 'top').then(() => p.$eval('#board .cell.live em', e => e.textContent))],
+    ['click cell', async p => {
+      await p.click('#board .cell.live');
+      await p.waitForTimeout(600);
+      const got = await pattern(p);
+      if (got.replace(/\?/g, '').length !== 2) throw new Error(`want two locked digits, board says ${got}`);
+      return got;
+    }],
     ['guaranteed', p => p.$eval('#sure h2', e => e.textContent.trim())],
-    ['reset', p => p.click('#reset').then(() => p.waitForTimeout(600)).then(() => p.textContent('#pattern'))],
+    ['reset', async p => {
+      await p.click('#reset');
+      await p.waitForTimeout(600);
+      const got = await pattern(p);
+      if (got !== '??????') throw new Error(`reset left ${got}`);
+      return got;
+    }],
   ],
   '/beta/collector': [
     ['rolls slider', async p => {
       await p.$eval('#nrolls', e => { e.value = '100'; e.dispatchEvent(new Event('input', { bubbles: true })); });
-      return p.textContent('#nrollsv');
+      const v = await p.inputValue('#nrollsv');
+      if (v !== '100,000') throw new Error(`the slider set the box to "${v}"`);
+      return v;
+    }],
+    ['typed rolls', async p => {
+      await p.fill('#nrollsv', '1000');
+      const v = await p.inputValue('#nrolls');
+      if (v !== '60') throw new Error(`typing 1000 left the slider at ${v}`);
+      return `slider at ${v}`;
     }],
   ],
   '/beta/species': [
@@ -377,7 +422,7 @@ const INTERACTIONS = {
     ['badge set', p => p.$eval('#found .pills', e => e.children.length + ' badge pills')],
   ],
   '/beta/anatomy': [
-    ['metric', p => p.selectOption('#metric', 'top').then(() => p.$eval('#panels .panel h2', e => e.textContent.trim()))],
+    ['metric', p => flip(p, '#metric', 'top').then(() => p.$eval('#panels .panel h2', e => e.textContent.trim()))],
   ],
   '/beta/contact': [
     ['search', p => p.fill('#q', 'power').then(() => p.textContent('#count'))],
