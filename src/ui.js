@@ -47,8 +47,8 @@ export const TOKENS_CSS = `
     --surface-3:color-mix(in srgb, var(--surface-raised) 80%, var(--prose));
     --border:var(--outline-subtle); --border-2:var(--outline); --border-3:var(--outline-strong);
     --text:var(--prose); --dim:var(--prose-2); --faint:var(--prose-3);
-    --accent:var(--status-info); --accent-soft:var(--status-info-surface); --on-accent:var(--site-bg);
-    --hl:var(--ep-text); --hl-lt:var(--ep-text);
+    --accent:var(--prose); --accent-soft:var(--surface-raised); --on-accent:var(--site-bg);
+    --hl:var(--prose); --hl-lt:var(--prose);
     --ok:var(--status-success); --on-ok:var(--site-bg);
     --bad:var(--status-danger); --bad-lt:var(--status-danger-text); --bad-dk:var(--status-danger-outline);
     --font: var(--font-ui), -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -72,7 +72,16 @@ export const REVERT_CSS = `
 // painted --background, which is black in light mode too. Answered here, unlayered.
 export const UNLAYERED_CSS = `
   html, body { background-color:var(--site-bg); }
-  .legacy :is(button, input, select, textarea) { text-transform:none; }`;
+  .legacy :is(button, input, select, textarea) { text-transform:none; }
+.legacy #n.nb-num { width:8ch; padding:0 0 .15rem; font-size:2.25rem; line-height:1.2; font-weight:700; letter-spacing:.04em; }
+.legacy .numhead th:not(:first-child) { text-align:right; }
+  .legacy .numhead td a { color:var(--prose); text-decoration:none; }
+  .legacy .numhead td a:hover { text-decoration:underline; }
+.legacy .pr-table th.num { text-align:right; }
+.legacy .pr-table th.num { text-align:right; }
+@media (max-width:40rem) { .legacy .bar > label[for] { flex:1 0 100%; margin-bottom:-.35rem; } }
+.legacy .an-seg button { padding:.35rem .8rem; border-radius:0; font-size:var(--type-ui-size); font-weight:600; }
+  .legacy select[hidden] { display:none; }`;
 
 // ---------------------------------------------------------------------------
 // Base element styling
@@ -94,6 +103,9 @@ export const BASE_CSS = `
   :where(.legacy) h2 { letter-spacing:normal; }
   :where(.legacy) p.tag { color:var(--dim); margin:0 0 1.6rem; font-size:var(--type-body-size); line-height:var(--type-prose-leading); }
   .wrap { max-width:var(--wrap); margin:0 auto; }
+  .tool-header { margin-bottom:2.5rem; }
+  .tool-header h1, .tool-header p { margin-bottom:0; }
+  @media (max-width:640px) { .tool-header { margin-bottom:1.5rem; } }
   .mono { font-family:var(--mono); font-variant-numeric:tabular-nums; }
   .muted { color:var(--muted); }
   .eyebrow { font-size:var(--type-meta-size); letter-spacing:var(--type-label-tracking); text-transform:uppercase;
@@ -132,7 +144,7 @@ export const COMPONENTS_CSS = `
   .btn-ghost { background:transparent; border-color:transparent; color:var(--muted); }
   .btn-ghost:hover { background:var(--surface-2); border-color:transparent; color:var(--text); }
 
-  :where(.legacy) :where(input:not([type=checkbox]):not([type=radio]), select, textarea), .field {
+  :where(.legacy) :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea), .field {
     font-family:inherit; font-size:var(--type-ui-size); padding:.5rem .7rem; border-radius:var(--r-ctl);
     border:1px solid var(--border-2); background:var(--surface); color:var(--text);
     font-variant-numeric:tabular-nums; -webkit-appearance:none; appearance:none; transition:border-color .15s;
@@ -146,6 +158,7 @@ export const COMPONENTS_CSS = `
   :where(.legacy) :where(input, select, textarea):focus, .field:focus {
     outline:none; border-color:var(--border-3); }
   :where(.legacy) input[type=checkbox], :where(.legacy) input[type=radio] { accent-color:var(--text); }
+  .legacy input[type=range] { accent-color:var(--text); }
   .field-sm { font-size:var(--type-meta-size); padding:.35rem .55rem; border-radius:var(--r-sm); }
 
   /* Rarity / tier badge. Colour comes from --tc on the element (see TIER_PALETTE). */
@@ -288,6 +301,54 @@ export const THEME_BOOT_JS = `
 // Page shell
 // ---------------------------------------------------------------------------
 
+/**
+ * The page header the tabs in site/index.html use: title, one sentence, and the page's
+ * headline figure on the right. A tool fills #th-stat in once it has its data.
+ */
+export function toolHeader(o) {
+  return `<header class="tool-header flex items-start justify-between gap-6">
+    <div class="min-w-0">
+      <h1 class="type-page-title text-prose">${o.title}</h1>
+      <p class="type-prose mt-2 text-prose-2">${o.lede}</p>
+    </div>
+    <div class="shrink-0 text-right">
+      <div class="type-data text-2xl font-bold text-prose" id="th-stat">${o.stat || '&mdash;'}</div>
+      <div class="type-label text-muted" id="th-label">${o.label}</div>
+    </div>
+  </header>`;
+}
+
+const STAT_CSS = `
+.legacy :is(#stats, .tiles, #summary, .dstats, .sh-stats, .figures) { gap:1rem; align-items:start; }
+  .legacy :is(#stats, #summary, .figures) { padding:1rem; border:1px solid var(--outline); border-radius:var(--r-card);
+    background:var(--surface); box-shadow:0 1px 3px 0 #0000001a, 0 1px 2px -1px #0000001a; }
+  .legacy .stat { min-width:0; padding:0; border:0; background:none; overflow-wrap:anywhere; }
+  .legacy .stat .k { margin-bottom:.25rem; font-size:var(--type-meta-size); line-height:var(--type-meta-leading); }
+  .legacy .stat .v { font-size:1.125rem; line-height:1.75rem; letter-spacing:normal; }
+  .legacy .stat .sub { margin-top:.25rem; font-size:var(--type-meta-size); line-height:var(--type-meta-leading); color:var(--prose-3); }`;
+
+const HEADING_CSS = `
+.legacy .card > h2 { margin:0 0 .25rem; font-size:var(--type-body-size); line-height:var(--type-body-leading);
+    letter-spacing:normal; color:var(--prose); }
+  .legacy .card > h2 em { font-family:var(--font); font-size:var(--type-meta-size); font-weight:400; color:var(--prose-3); text-transform:none; }
+  .legacy .card > p.small { margin:0 0 .75rem; max-width:72ch; font-size:var(--type-meta-size); line-height:1.15rem; color:var(--prose-3); }`;
+
+const SELECT_CSS = `
+.legacy select { padding-right:2rem; background-repeat:no-repeat; background-position:right .6rem center; background-size:.9rem;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8b95' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }`;
+
+const PILL_CSS = `
+.legacy .pill { padding:.125rem .375rem; font-size:var(--type-meta-size); line-height:var(--type-meta-leading); letter-spacing:var(--type-label-tracking);
+    color:color-mix(in oklab, var(--tc,var(--accent)) 45%, var(--prose));
+    border-color:color-mix(in oklab, var(--tc,var(--accent)) 55%, var(--outline));
+    background:color-mix(in oklab, var(--tc,var(--accent)) 18%, var(--surface)); }`;
+
+const NOTES_CSS = `
+.legacy .wrap footer { max-width:72ch; font-size:var(--type-ui-size); line-height:1.6; }`;
+
+const FOCUS_CSS = `
+.legacy :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline:2px solid var(--prose); outline-offset:2px; }`;
+
 // @property must sit at the top level; everything else goes in the layer.
 const hoistProperties = css => {
   const props = [];
@@ -321,7 +382,13 @@ ${REVERT_CSS}
 ${BASE_CSS}
 ${COMPONENTS_CSS}
 ${layout}
-${o.css || ''}`);
+${o.css || ''}
+${FOCUS_CSS}
+${NOTES_CSS}
+${PILL_CSS}
+${SELECT_CSS}
+${HEADING_CSS}
+${STAT_CSS}`);
 
   const page = o.full
     ? `${headerFor('other')}\n<div class="legacy">\n${o.body}\n</div>`

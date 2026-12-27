@@ -2119,7 +2119,7 @@ function chainsClient(WORKER_SRC) {
         if (wasClick && node >= 0) { const n = net.num[node]; trace(n, true); loadNet(n); }  // click re-centres
         return;
       }
-      if (wasClick && hoverN >= 0) { trace(hoverN, true); $('trace-form').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      if (wasClick && hoverN >= 0) { trace(hoverN, true); $('trace-form').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     };
     cv.addEventListener('pointerup', endDrag);
     cv.addEventListener('pointercancel', endDrag);
@@ -2387,14 +2387,18 @@ function chainsClient(WORKER_SRC) {
     ];
     $('figures').innerHTML = figs.map(f =>
       '<div class="stat stat-lg"><span class="k">' + f[0] + '</span><span class="v">' + f[1] +
-      '<span class="sub">' + f[2] + '</span></span></div>').join('');
+      '</span><span class="sub">' + f[2] + '</span></div>').join('');
 
+    $('loopstat').textContent = D.cycles.length;
+    $('loopkey').innerHTML = D.cycles.map((cy, i) => '<span class="key"><span class="swatch" style="background:' +
+      HUES[cy.slot % HUES.length] + '"></span>' + cy.length + '-step' + (i ? '' : ' loop') + '</span>').join('');
     $('loop-lede').textContent = 'Follow the arrows far enough and you almost never fall off the end - you land in a cycle and go round forever. There are exactly ' + D.cycles.length +
       ', holding ' + fmt(c.inCycles) + ' numbers between them (' + (c.inCycles / c.nodes * 100).toFixed(1) + '% of the range). Hover a node to read its step.';
 
     // --- loops as node-link rings -----------------------------------------
+    const hop = (a, b) => '<a href="/n/' + a + '">' + fmt(+a) + '</a> scores <a href="/n/' + b + '">' + fmt(+b) + '</a>';
     $('loops').innerHTML = D.cycles.map(cy => {
-      const n = cy.members.length, big = n > 24, S = 210, C = S / 2, R = S / 2 - (big ? 16 : 34);
+      const n = cy.members.length, big = n > 24, S = 210, C = S / 2, R = S / 2 - (n <= 10 ? 34 : 14);
       const pt = i => { const a = -Math.PI / 2 + i / n * Math.PI * 2; return [C + Math.cos(a) * R, C + Math.sin(a) * R]; };
       let g = '';
       for (let i = 0; i < n; i++) {
@@ -2406,31 +2410,38 @@ function chainsClient(WORKER_SRC) {
         const p = pt(i);
         g += '<g class="node" tabindex="0" role="button" data-n="' + cy.members[i] + '" data-next="' + cy.members[(i + 1) % n] + '">' +
              '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="' + (big ? 2.6 : 4) + '" fill="' + HUES[cy.slot % HUES.length] + '"/></g>';
-        if (!big) g += '<text x="' + p[0].toFixed(1) + '" y="' + p[1].toFixed(1) + '" dy="-9" text-anchor="middle" font-size="9" ' +
+        if (n <= 10) g += '<text x="' + p[0].toFixed(1) + '" y="' + p[1].toFixed(1) + '" dy="-9" text-anchor="middle" font-size="9" ' +
              'fill="currentColor" opacity=".72" font-family="ui-monospace,monospace">' + cy.members[i] + '</text>';
       }
       return '<div class="loop"><h3><span class="swatch" style="background:' + HUES[cy.slot % HUES.length] + '"></span>' +
         cy.length + '-step loop</h3><p class="meta mono">' + fmt(cy.basin) + ' numbers drain into it · ' +
         (cy.basin / c.nodes * 100).toFixed(1) + '%</p><svg viewBox="0 0 ' + S + ' ' + S + '" role="img" aria-label="Ring diagram of a ' +
-        cy.length + '-step loop">' + g + '</svg><div class="readout mono" data-readout><span class="dim">hover a node</span></div></div>';
+        cy.length + '-step loop">' + g + '</svg><div class="readout mono" data-readout>' + hop(cy.members[0], cy.members[1]) + '</div></div>';
     }).join('');
     const show = e => {
       const g = e.target.closest && e.target.closest('.node'); if (!g) return;
       g.closest('.loop').querySelector('[data-readout]').innerHTML =
-        '<a href="/n/' + g.dataset.n + '">' + fmt(+g.dataset.n) + '</a> scores <a href="/n/' + g.dataset.next + '">' + fmt(+g.dataset.next) + '</a>';
+        hop(g.dataset.n, g.dataset.next);
     };
     $('loops').addEventListener('pointerover', show);
     $('loops').addEventListener('focusin', show);
 
     // --- chains ------------------------------------------------------------
-    const chips = (el, nodes, terminal, loopFrom, loopHue) => {
+    const HEAD = 12, TAIL = 4;
+    const chips = (el, nodes, terminal, loopFrom, loopHue, open) => {
       if (loopHue) el.style.setProperty('--loop-hue', loopHue);
+      const fold = !open && nodes.length > HEAD + TAIL + 4, end = nodes.length - TAIL;
       el.innerHTML = nodes.map((n, i) => {
+        if (fold && i > HEAD && i < end) return '';
+        const arrow = i ? '<span class="arrow">→</span>' : '';
+        if (fold && i === HEAD) return arrow + '<button type="button" class="chain-more">' + (end - HEAD) + ' more steps</button>';
         const inLoop = loopFrom != null && i >= loopFrom;
-        return (i ? '<span class="arrow">→</span>' : '') +
+        return arrow +
           '<a class="chain-chip mono' + (terminal && i === nodes.length - 1 ? ' terminal' : '') +
           (inLoop ? ' in-loop' : '') + '" href="/n/' + n + '">' + fmt(n) + '</a>';
       }).join('');
+      const more = el.querySelector('.chain-more');
+      if (more) more.addEventListener('click', () => chips(el, nodes, terminal, loopFrom, loopHue, true));
     };
 
     // --- trace any number ---------------------------------------------------
@@ -2477,7 +2488,7 @@ function chainsClient(WORKER_SRC) {
         v = '<strong>' + fmt(n) + '</strong> returns to a number it has already visited after ' + steps + ' steps.';
       }
       const vEl = $('trace-verdict');
-      vEl.innerHTML = v;
+      vEl.innerHTML = '<span class="outcome">' + (endsAtSink ? 'Ends at a sink' : 'Joins a loop') + '</span>' + v;
       vEl.className = 'verdict' + (endsAtSink ? ' is-sink' : '');
       chips($('trace-chain'), path, endsAtSink, loopFrom, loop ? HUES[loop.slot % HUES.length] : null);
       msg.textContent = endsAtSink
@@ -2519,22 +2530,31 @@ function chainsClient(WORKER_SRC) {
     // --- depth profile -----------------------------------------------------
     const keys = Object.keys(D.hist).map(Number).sort((a, b) => a - b);
     const max = Math.max.apply(null, keys.map(k => D.hist[k]));
-    const W = 1000, H = 220, PAD = 26, bw = (W - PAD * 2) / keys.length;
-    let s = '';
-    for (const k of keys) {
-      const h = D.hist[k] / max * (H - PAD * 2);
-      s += '<rect class="bar" x="' + (PAD + k * bw).toFixed(2) + '" y="' + (H - PAD - h).toFixed(2) + '" width="' +
-        Math.max(0.8, bw - 0.6).toFixed(2) + '" height="' + h.toFixed(2) + '"><title>depth ' + k + ' - ' + fmt(D.hist[k]) + ' numbers</title></rect>';
-    }
-    for (const k of [0, 20, 40, 60, 80, 100]) if (k <= c.maxDepth)
-      s += '<text x="' + (PAD + k * bw).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + k + '</text>';
-    s += '<text x="' + PAD + '" y="14">' + fmt(max) + ' numbers at the peak</text>';
-    $('profile').innerHTML = s;
+    const profile = () => {
+      const W = Math.max(280, $('profile').clientWidth || 1000), H = 250, L = 46, B = 40, T = 12;
+      const bw = (W - L) / keys.length, y = v => H - B - v / max * (H - B - T);
+      $('profile').setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      let s = '';
+      for (const v of [0, max / 2, max]) {
+        s += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/>' +
+          '<text x="' + (L - 6) + '" y="' + (y(v) + 3.5).toFixed(1) + '" text-anchor="end">' + (v / 1000).toFixed(v ? 1 : 0) + 'k</text>';
+      }
+      for (const k of keys) {
+        s += '<rect class="bar" x="' + (L + k * bw).toFixed(2) + '" y="' + y(D.hist[k]).toFixed(2) + '" width="' + Math.max(0.8, bw - 0.6).toFixed(2) +
+          '" height="' + (H - B - y(D.hist[k])).toFixed(2) + '"><title>' + k + ' steps: ' + fmt(D.hist[k]) + ' numbers</title></rect>';
+      }
+      for (let k = 0; k <= c.maxDepth; k += W < 520 ? 40 : 20)
+        s += '<text x="' + (L + (k + .5) * bw).toFixed(1) + '" y="' + (H - B + 15) + '" text-anchor="middle">' + k + '</text>';
+      s += '<text x="' + (L + (W - L) / 2) + '" y="' + (H - 6) + '" text-anchor="middle">steps to a loop or sink</text>';
+      $('profile').innerHTML = s;
+    };
+    profile();
+    addEventListener('resize', profile);
 
     // --- sinks -------------------------------------------------------------
     $('sinks').innerHTML = D.topSinks.map(x =>
       '<tr><td><a class="mono" href="/n/' + x.sink + '">' + fmt(x.sink) + '</a></td><td class="mono">' + fmt(x.ep) +
-      '</td><td class="mono">+' + fmt(x.ep - 1000000) + '</td><td class="mono">' + fmt(x.basin) + '</td></tr>').join('');
+      '</td><td class="mono">+' + fmt(x.ep - 1000000) + '</td><td class="mono">' + fmt(x.basin) + '</td><td class="sinkbar"><i style="width:' + (100 * x.basin / D.topSinks[0].basin).toFixed(1) + '%"></i></td></tr>').join('');
     $('sink-lede').textContent = 'The ' + fmt(c.sinks) + ' numbers whose EP lands outside the range, ranked by how many numbers eventually drain through them. ' +
       fmt(c.inSinks) + ' numbers end at one - just ' + (c.inSinks / c.nodes * 100).toFixed(1) + '% of the range.';
   }
@@ -2612,10 +2632,9 @@ function renderChains() {
   .readout .dim{color:var(--muted)}
   #trace-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   #trace-n{flex:1 1 200px;max-width:280px;font-size:1rem}
-  .verdict{margin-top:18px;padding:14px 16px;border-left:2px solid var(--accent);border-radius:0 var(--r-ctl) var(--r-ctl) 0;
+  .verdict{margin-top:18px;padding:.9rem 1rem;border:1px solid var(--outline);border-radius:var(--r-card);line-height:1.55;color:var(--prose-2);
     background:var(--panel);font-size:.95rem}
   .verdict strong{color:var(--ink)}
-  .verdict.is-sink{border-left-color:var(--sink)}
   .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:16px}
   .chain-chip{display:inline-block;padding:3px 9px;border:1px solid var(--rule);border-radius:var(--r-sm);
     background:var(--panel);font-size:.84rem;color:var(--ink);text-decoration:none}
@@ -2624,7 +2643,7 @@ function renderChains() {
   /* --loop-hue is set per trace, so the highlight matches the loop it lands in */
   .chain-chip.in-loop{border-color:var(--loop-hue,var(--c0));color:var(--loop-hue,var(--c0))}
   .arrow{color:var(--muted);font-size:.8rem}
-  .escape{margin-top:16px;padding:13px 16px;border-left:2px solid var(--sink);border-radius:0 var(--r-ctl) var(--r-ctl) 0;
+  .escape{margin-top:16px;padding:.9rem 1rem;border:1px solid var(--outline);border-radius:var(--r-card);line-height:1.55;color:var(--prose-2);
     background:var(--panel);font-size:.9rem}
   .profile{width:100%;height:auto;display:block;margin-top:8px;overflow:visible}
   .profile .bar{fill:var(--accent);opacity:.75}
@@ -2638,21 +2657,64 @@ function renderChains() {
   tbody tr:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
   footer{margin-top:0;padding:34px 0 56px;border-top:1px solid var(--rule)}
   footer p{color:var(--muted);font-size:.84rem}
-  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.hero{padding-top:0}
+  .tool-header h1{font-size:var(--type-page-title-size,1.875rem);line-height:1.2;letter-spacing:-.025em;font-weight:700}
+  .tool-header p{max-width:none;color:var(--prose-2)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,20rem);gap:1rem;align-items:stretch;margin-top:1.5rem}
+  .stage>*{min-width:0;margin:0}
+  .stage .plate{display:flex;flex-direction:column}
+  .stage #plate-wrap{flex:1;display:grid;place-items:center}
+  .stage .plate canvas{max-width:calc(100dvh - 9rem)}
+  .tracer{display:flex;flex-direction:column;contain:size;min-height:26rem}
+  .tracer h2{font-size:var(--type-body-size);text-transform:uppercase;letter-spacing:normal}
+  .tracer>p{font-size:var(--type-meta-size);color:var(--prose-3)}
+  .tracer form{margin-top:.75rem}
+  .tracer #trace-n{flex:1 1 100%;max-width:none}
+  #trace-out:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
+  .tracer .chain{align-content:flex-start;overflow-y:auto;scrollbar-width:thin}
+  @media (max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.tracer{contain:none;min-height:0}.tracer .chain{max-height:14rem}}
+.chain-more{padding:3px 10px;font-size:.84rem;font-weight:600;border-style:dashed;border-radius:var(--r-sm)}
+.sinkwrap{border:1px solid var(--outline);border-radius:var(--r-card);background:var(--surface)}
+  .sinkbar{width:30%;min-width:7rem}
+  .sinkbar i{display:block;height:.5rem;border-radius:var(--r-pill);background:var(--outline-strong)}
+.loops{gap:1rem}
+  .loop .meta{min-height:3.3em;font-family:var(--font)}
+  .readout{border-top:1px solid var(--outline-subtle)}
+  .readout a{color:var(--prose)}
+.outcome{display:block;margin-bottom:.2rem;font-weight:700;color:var(--prose)}
+section,section:first-of-type{padding-block:0;border-top:0}
+  section + section{margin-top:3rem}
+  .head{margin-bottom:.75rem;gap:.25rem}
+  .head .eyebrow{display:none}
+  .head h2{margin:0;font-size:var(--type-body-size);line-height:var(--type-body-leading);letter-spacing:normal;font-weight:700;text-transform:uppercase}
+  .head p{font-size:var(--type-meta-size);line-height:1.5;max-width:72ch;color:var(--prose-3)}
+  .chain{margin-top:0}
+  #trace-out .chain{margin-top:1rem}
+  footer{margin-top:3rem;padding:0;border-top:0}
+.profile{margin:0;overflow:hidden}
+  .profile line{stroke:var(--outline)}
+  .profile .bar{fill:var(--prose-3);opacity:1}
+  .profile .bar:hover{fill:var(--prose)}`;
 
   const body = `<div class="wrap">
   <section class="hero">
-    <p class="eyebrow">RNGdle &middot; every number 0&ndash;1,000,000</p>
-    <h1>Each number points at its own score.</h1>
-    <p class="lede">Take any number, work out the EP it earns, and treat that score as the next number.
-      Almost every number can do this, so the whole range becomes one graph with a single arrow leaving
-      every node. This is all of them - read from the score tables this site ships, and checked against
-      the live badge rules as they load.</p>
+    <header class="tool-header flex items-start justify-between gap-6">
+      <div class="min-w-0">
+        <h1 class="type-page-title text-prose">EP Graph</h1>
+        <p class="type-prose mt-2 text-prose-2">Score any number and treat the result as the next number. Every number points at one other, so the whole range becomes a single graph, and following the arrows nearly always ends in a loop.</p>
+      </div>
+      <div class="shrink-0 text-right">
+        <div class="type-data text-2xl font-bold text-prose" id="loopstat">&mdash;</div>
+        <div class="type-label text-muted">loops</div>
+      </div>
+    </header>
     <div id="loading">
       <p id="status" class="mono">Starting…</p>
       <div id="track" class="progress"><i id="bar"></i></div>
     </div>
-    <figure class="plate needs-data">
+    <div class="stage needs-data">
+    <figure class="plate">
       <div id="plate-wrap">
         <canvas id="plate" width="1500" height="1500" aria-label="Radial diagram of all 1,000,001 numbers, each joined to the number its EP points at. Drag to pan, scroll to zoom, click a node to trace it."></canvas>
         <div id="plate-hud">
@@ -2678,15 +2740,27 @@ function renderChains() {
         <div id="plate-readout" class="mono" aria-live="polite"></div>
       </div>
       <figcaption>
-        <span class="key"><span class="swatch" style="background:#FF5A5C"></span>largest loop basin</span>
-        <span class="key"><span class="swatch" style="background:#FFB040"></span>2nd</span>
-        <span class="key"><span class="swatch" style="background:#6EE18C"></span>3rd</span>
-        <span class="key"><span class="swatch" style="background:#78AAFF"></span>4th</span>
-        <span class="key"><span class="swatch" style="background:#E17DFF"></span>5th</span>
+        <span id="loopkey" style="display:contents"></span>
         <span class="key"><span class="swatch" style="background:#7891AF"></span>ends at a sink</span>
         <span style="margin-left:auto">drag to pan &middot; scroll to zoom &middot; click a node to trace it</span>
       </figcaption>
     </figure>
+    <aside class="card tracer">
+      <h2>Follow any number</h2>
+      <p>Type one, or click a point on the graph.</p>
+      <form id="trace-form" autocomplete="off">
+        <label class="sr-only" for="trace-n">Number to trace</label>
+        <input id="trace-n" class="mono" type="text" inputmode="numeric" placeholder="e.g. 70076" aria-describedby="trace-msg">
+        <button type="submit" class="btn-primary">Trace</button>
+        <button type="button" id="trace-random" class="btn-ghost">Random</button>
+      </form>
+      <div id="trace-out" hidden>
+        <div class="verdict" id="trace-verdict"></div>
+        <div class="chain" id="trace-chain" tabindex="0" aria-label="Every number in the chain"></div>
+      </div>
+      <p class="note" id="trace-msg"></p>
+    </aside>
+    </div>
   </section>
 
   <section class="needs-data">
@@ -2696,36 +2770,19 @@ function renderChains() {
   </section>
 
   <section class="needs-data">
-    <div class="head"><p class="eyebrow">Trace</p><h2>Follow any number</h2>
-      <p>Enter a number and watch it score its way along until it either joins a loop or
-        runs off the end of the range.</p></div>
-    <form id="trace-form" autocomplete="off">
-      <label class="sr-only" for="trace-n">Number to trace</label>
-      <input id="trace-n" class="mono" type="text" inputmode="numeric" placeholder="e.g. 70076" aria-describedby="trace-msg">
-      <button type="submit" class="btn-primary">Trace</button>
-      <button type="button" id="trace-random" class="btn-ghost">Random</button>
-    </form>
-    <p class="note" id="trace-msg"></p>
-    <div id="trace-out" hidden>
-      <div class="verdict" id="trace-verdict"></div>
-      <div class="chain" id="trace-chain"></div>
-    </div>
-  </section>
-
-  <section class="needs-data">
-    <div class="head"><p class="eyebrow">Attractors</p><h2>The loops</h2><p id="loop-lede"></p></div>
+    <div class="head"><h2>The loops</h2><p id="loop-lede"></p></div>
     <div class="loops" id="loops"></div>
   </section>
 
   <section class="needs-data">
-    <div class="head"><p class="eyebrow">Longest run</p><h2 id="deep-title"></h2>
+    <div class="head"><h2 id="deep-title"></h2>
       <p>The deepest number in the graph: the most steps any number takes before it stops making progress.</p></div>
     <div class="chain" id="deep-chain"></div>
     <p class="note" id="deep-note"></p>
   </section>
 
   <section class="needs-data">
-    <div class="head"><p class="eyebrow">Longest escape</p><h2 id="esc-title"></h2>
+    <div class="head"><h2 id="esc-title"></h2>
       <p>Chains that terminate are the rare case. This is the longest of them - each number scoring the
         next, until the final score overshoots the range.</p></div>
     <div class="chain" id="esc-chain"></div>
@@ -2733,15 +2790,15 @@ function renderChains() {
   </section>
 
   <section class="needs-data">
-    <div class="head"><p class="eyebrow">Depth profile</p><h2>How far every number sits from its attractor</h2>
-      <p>Distance in steps to the loop or sink a number drains into.</p></div>
-    <svg class="profile" id="profile" viewBox="0 0 1000 220" role="img" aria-label="Histogram of how many numbers sit at each depth."></svg>
+    <div class="head"><h2>How far every number sits from its attractor</h2>
+      <p>How many numbers sit at each distance. Hover a bar for its count.</p></div>
+    <div class="card profcard"><svg class="profile" id="profile" viewBox="0 0 1000 220" role="img" aria-label="Histogram of how many numbers sit at each depth."></svg></div>
   </section>
 
   <section class="needs-data">
-    <div class="head"><p class="eyebrow">Sinks</p><h2>Where the terminating chains stop</h2><p id="sink-lede"></p></div>
-    <div class="scroll"><table>
-      <thead><tr><th>Sink</th><th>Its EP</th><th>Overshoot</th><th>Numbers draining through it</th></tr></thead>
+    <div class="head"><h2>Where the terminating chains stop</h2><p id="sink-lede"></p></div>
+    <div class="scroll sinkwrap"><table class="pr-table numhead">
+      <thead><tr><th>Sink</th><th>Its EP</th><th>Past the top by</th><th>Numbers that end here</th><th></th></tr></thead>
       <tbody id="sinks"></tbody>
     </table></div>
   </section>
@@ -2762,7 +2819,7 @@ var __name = (f) => f;
 const __CHAINS_WORKER_SRC = ${JSON.stringify('var __name=(f)=>f;(' + chainsWorker.toString() + ')()')};
 (${chainsClient.toString()})(__CHAINS_WORKER_SRC);`;
 
-  return pageShell({ title: 'RNGdle - The EP Graph', width: '1080px', css, body, script });
+  return pageShell({ title: 'RNGdle - The EP Graph', width: '73rem', css, body, script });
 }
 
 // ---------------------------------------------------------------------------

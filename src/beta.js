@@ -12,7 +12,7 @@
 //   - canvas apps use the full-bleed glass shell (`full: true`), same as /grid
 // Both go through betaShell() so the "beta" ribbon and the loading overlay are shared.
 
-import { pageShell } from './ui.js';
+import { pageShell, toolHeader } from './ui.js';
 
 // ---------------------------------------------------------------------------
 // Tool registry - drives /beta's index, the prev/next rail and route dispatch.
@@ -54,7 +54,7 @@ export const BETA_TOOLS = [
   },
   {
     slug: 'pairs', see: ['contact', 'species'], title: 'Badge Affinity', kind: 'Matrix',
-    blurb: 'Which badges travel together. A 230x230 co-occurrence matrix over every ' +
+    blurb: 'Which badges travel together. A 233x233 co-occurrence matrix over every ' +
       'number, plus the conditional odds - given this badge, what else did you get?',
     note: 'Lift, P(B|A) and Jaccard, orderable by family or by cluster.',
   },
@@ -127,6 +127,12 @@ const BETA_CSS = `
   .beta-ov .progress { width:min(340px, 70vw); }
   .beta-ov p { margin:0; color:var(--muted); font-size:.82rem; max-width:34rem; }
   .beta-ov.done { display:none; }
+  .wrap > .beta-ov { position:static; align-items:flex-start; gap:.6rem; padding:0; text-align:left; background:none; }
+  .wrap > .beta-ov.done { display:none; }
+  .wrap > .beta-ov h2 { font-size:var(--type-ui-size); color:var(--prose-2); }
+  .wrap > .beta-ov .progress { width:100%; height:6px; }
+  .wrap > .beta-ov p { font-size:var(--type-meta-size); color:var(--prose-3); }
+  .wrap > .beta-ov:not(.done) ~ * { display:none; }
 
   /* Tool header used by the document-shell pages. */
   .tool-head { display:flex; align-items:flex-start; gap:.7rem; margin-bottom:.2rem; }
@@ -144,7 +150,35 @@ const BETA_CSS = `
     text-decoration:none; border:1px solid var(--border-2); border-radius:var(--r-ctl);
     background:var(--surface); color:var(--text); font-size:.85rem; font-weight:500; }
   .tool-more a:hover { border-color:var(--accent); background:var(--surface-2); }
-  .tool-more a em { font-style:normal; font-size:.72rem; color:var(--muted); font-weight:400; }`;
+  .tool-more a em { font-style:normal; font-size:.72rem; color:var(--muted); font-weight:400; }
+  .tool-next { margin-top:2.5rem; }
+  .tool-next-hd { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; margin-bottom:.75rem; }
+  .tool-next h2 { margin:0; font-size:var(--type-body-size); text-transform:uppercase; }
+  .tool-next-hd a { color:var(--prose-3); }
+  .tool-next .ot-grid { grid-template-columns:repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+  .tool-next .ot-card { color:var(--prose); }
+  .tool-next .ot-blurb { color:var(--prose-2); }`;
+
+// A toolbar menu with only two options reads better as a switch. The select stays in the
+// page, hidden, and keeps firing the change event the tool already listens for.
+const SEG_JS = `
+for (const s of document.querySelectorAll('.bar select')) {
+  if (s.options.length !== 2) continue;
+  const g = document.createElement('div');
+  g.className = 'an-seg'; g.setAttribute('role', 'group');
+  const l = document.querySelector('label[for="' + s.id + '"]');
+  if (l) g.setAttribute('aria-label', l.textContent);
+  for (const o of s.options) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = o.textContent.split(/ - |, /)[0]; b.title = o.textContent;
+    b.addEventListener('click', () => { s.value = o.value; s.dispatchEvent(new Event('change')); paint(); });
+    g.append(b);
+  }
+  const paint = () => [...g.children].forEach((b, i) => {
+    b.classList.toggle('is-on', i === s.selectedIndex); b.setAttribute('aria-pressed', i === s.selectedIndex);
+  });
+  paint(); s.hidden = true; s.after(g);
+}`;
 
 /**
  * Wrap a beta tool in the site shell.
@@ -161,19 +195,25 @@ function betaShell(o) {
   const tool = o.slug ? TOOL_BY_SLUG.get(o.slug) : null;
   // Related tools, on the document pages only: the full-bleed canvas ones have no
   // document flow to put a strip in, and their HUD already carries the way back.
-  const more = tool && tool.see && !o.full ? `\n<div class="wrap"><nav class="tool-more">
-  <span>See also</span>
-  ${tool.see.map(s => TOOL_BY_SLUG.get(s)).filter(Boolean).map(t =>
-    `<a href="${toolHref(t)}">${t.title}<em>${t.kind}</em></a>`).join('\n  ')}
-  <a href="/other">All ${BETA_TOOLS.length} tools<em>Other</em></a>
+  const more = tool && tool.see && !o.full ? `\n<div class="wrap"><nav class="tool-next" aria-label="Related tools">
+  <div class="tool-next-hd"><h2>Try next</h2><a class="type-meta" href="/other">All ${BETA_TOOLS.length} tools &rarr;</a></div>
+  <div class="ot-grid">${tool.see.map(s => TOOL_BY_SLUG.get(s)).filter(Boolean).map(t =>
+    `<a class="polished-card ot-card" href="${toolHref(t)}"><span class="ot-thumb"><svg viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${THUMBS[t.slug] || ''}</svg></span>
+      <span class="ot-body"><span class="ot-title type-ui"><span>${t.title}</span><em class="ot-kind type-meta">${t.kind}</em></span>
+      <span class="ot-blurb type-meta">${t.blurb}</span></span></a>`).join('\n  ')}</div>
 </nav></div>` : '';
+
+  // On the document pages the loading line sits under the header, not over the page.
+  const cut = o.full ? -1 : o.body.indexOf('<div class="beta-ov"');
+  const page = cut < 0 ? o.body
+    : o.body.slice(0, cut).replace(/<\/header>|<p class="tag">[\s\S]*?<\/p>/, m => m + o.body.slice(cut));
 
   return pageShell({
     ...o,
     noindex: true,
     css: `${BETA_CSS}\n${o.css || ''}`,
-    body: o.body + more,
-    script: o.script ? `var __name = (f) => f;\n${o.script}` : o.script,
+    body: page + more,
+    script: o.script ? `var __name = (f) => f;\n${SEG_JS}\n${o.script}` : o.script,
   });
 }
 
@@ -366,16 +406,16 @@ const FINDINGS = [
     'roll in expectation. A mythic is no better value than a common, it just arrives less often.', 'economy'],
   ['46% of numbers score like nothing else in the range', 'no other number earns the same set of ' +
     'badges. The rules are far more discriminating than they look.', 'species'],
-  ['28% of the range is one digit away from a mythic', 'and only 4,736 numbers beat all 54 of the ' +
+  ['28% of the range is one digit away from a mythic', 'and only 4,840 numbers beat all 54 of the ' +
     'neighbours one digit change can reach.', 'nearmiss'],
-  ['Earning every badge takes about 4 million rolls', 'or 62 numbers, if you were allowed to pick ' +
-    'them. Thirty-two badges are earned by exactly one number in the whole range.', 'collector'],
+  ['Earning every badge takes about 4 million rolls', 'or 64 numbers, if you were allowed to pick ' +
+    'them. Thirty-six badges are earned by exactly one number in the whole range.', 'collector'],
   ['The card tiers are cut at round percentiles, not round scores', 'top 1%, next 4%, next 5%, ' +
     'next 15% - which is why the EP thresholds themselves look so arbitrary.', 'luck'],
   ['Supersession quietly destroys 7.5% of all EP', 'a quarter of it inside the Power family and ' +
     'a sixth in Void Depth, and three badges are outranked on every single number that earns them.', 'economy'],
   ['A rare number is not one that collected more badges', 'it is one that collected a single rare ' +
-    'badge. That badge is 16% of a trash score and 81% of a mythic one.', 'economy'],
+    'badge. That badge is 16% of a trash score and 82% of a mythic one.', 'economy'],
 ];
 
 // Where the two tools that WERE ported went, so a finding that names one still links.
@@ -464,7 +504,7 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
   // Sequential ramp (dark -> accent -> hot), used for the one-sided metrics.
   const SEQ = [[8, 9, 12], [23, 32, 56], [40, 82, 128], [91, 147, 214], [190, 210, 245], [255, 250, 235]];
   // Diverging ramp for lift: cool = rarer together than chance, warm = more often.
-  const DIV = [[74, 132, 200], [40, 66, 96], [19, 20, 25], [96, 60, 30], [232, 146, 78], [255, 214, 160]];
+  const DIV = [[108, 172, 250], [70, 112, 168], [62, 78, 104], [74, 75, 84], [124, 88, 62], [220, 136, 72], [255, 214, 160]];
   // "Never together" is not the bottom of the lift scale, it is off the scale entirely -
   // and it is also the single most common cell, so give it its own near-black rather than
   // let it flood the ramp's cool end and swamp the pairs that do co-occur.
@@ -481,7 +521,7 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
   // the tooltip all agree without a switch in three places.
   const METRICS = {
     lift: {
-      label: 'Lift', diverging: true,
+      label: 'Against chance', diverging: true,
       // log2 lift, clamped to +/-6 doublings - past that the colour stops meaning much.
       val: (i, j) => {
         const c = cell(i, j);
@@ -493,13 +533,13 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
       fmt: v => v == null ? '-' : v === 0 ? 'never together' : v >= 100 ? Math.round(v) + 'x' : v.toFixed(2) + 'x',
     },
     cond: {
-      label: 'P(B | A)', diverging: false, asym: true,
+      label: 'Column, given row', diverging: false, asym: true,
       val: (i, j) => EARN[i] ? cell(i, j) / EARN[i] : null,
       norm: v => v == null ? null : v,
       fmt: v => v == null ? '-' : (v * 100).toFixed(v >= 0.01 ? 1 : 3) + '%',
     },
     jac: {
-      label: 'Jaccard', diverging: false,
+      label: 'Overlap', diverging: false,
       val: (i, j) => { const c = cell(i, j), u = EARN[i] + EARN[j] - c; return u ? c / u : null; },
       norm: v => v == null ? null : v,
       fmt: v => v == null ? '-' : (v * 100).toFixed(v >= 0.01 ? 1 : 3) + '%',
@@ -677,7 +717,7 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
     const box = $('side');
     if (sel < 0) {
       box.innerHTML = `<div class="card"><h2>Pick a badge</h2>
-        <p class="muted small">Click a row in the matrix, or search below, to see what that badge
+        <p class="muted small">Click a row in the matrix, or search above, to see what that badge
         travels with. The diagonal is the badge itself.</p></div>` + globalHTML();
       return;
     }
@@ -710,17 +750,18 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
           <div class="stat"><span class="k">Travels with</span><span class="v">${fmtN(together.length)}</span>
             <span class="sub">of ${B - 1} other badges</span></div>
         </div>
-        <div class="sh-links"><a href="/grid/${m[5].toLowerCase()}">map on /grid</a>
-          <a href="/badges/${META[sel][5].toLowerCase()}">rule</a></div>
+        <div class="sh-links"><a class="btn btn-sm" href="/grid/${m[5].toLowerCase()}">See it on the grid</a>
+          <a class="btn btn-sm" href="/badges/${m[5].toLowerCase()}">Read the rule</a>
+          <button type="button" class="btn-sm btn-ghost" data-b="-1">Clear</button></div>
       </div>
 
-      <div class="card"><h2>Strongest affinity <em>by lift</em></h2>
+      <div class="card"><h2>Strongest affinity</h2>
         <p class="muted small">How much more likely than chance, given ${m[0]}.</p>
         ${byLift.map(r => badgeChip(r.j, `${r.lift >= 100 ? Math.round(r.lift) : r.lift.toFixed(1)}x`)).join('') ||
           '<p class="muted small">Never shares a number with anything.</p>'}
       </div>
 
-      <div class="card"><h2>Most likely companions <em>P(B | A)</em></h2>
+      <div class="card"><h2>Most likely companions</h2>
         <p class="muted small">Of the numbers that earn ${m[0]}, this share also earn…</p>
         ${byCond.map(r => badgeChip(r.j, (r.cond * 100).toFixed(r.cond >= .01 ? 1 : 2) + '%')).join('')}
       </div>
@@ -751,8 +792,8 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
         .sort((a, b) => b.lift - a.lift).slice(0, 10);
       const exc = pairs.filter(p => p.kind === 'x').sort((a, b) => b.exp - a.exp).slice(0, 10);
       const row = (p, v) => `<button type="button" class="prow prow-2" data-b="${p.i}">
-        <span class="pl"><span class="pe">${META[p.i][1]}</span>${META[p.i][0]}
-          <em>+</em><span class="pe">${META[p.j][1]}</span>${META[p.j][0]}</span>
+        <span class="pl"><span><span class="pe">${META[p.i][1]}</span>${META[p.i][0]}</span>
+          <span><span class="pe">${META[p.j][1]}</span>${META[p.j][0]}</span></span>
         <span class="pv">${v}</span></button>`;
       globalCache = `
         <div class="card"><h2>Strongest cross-family affinity</h2>
@@ -784,7 +825,7 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
   function select(b) {
     sel = b;
     renderSide(); renderList(); draw();
-    if (b >= 0) location.hash = encodeURIComponent(META[b][0]);
+    history.replaceState(null, '', b >= 0 ? '#' + encodeURIComponent(META[b][0]) : location.pathname);
   }
 
   // --- events ------------------------------------------------------------
@@ -839,6 +880,7 @@ function pairsClient(WORKER_SRC, META, FAMS, PAL) {
     CO = new Uint32Array(data.co); N = data.N;
     EARN = new Uint32Array(B);
     for (let i = 0; i < B; i++) EARN[i] = CO[i * B + i];
+    $('unearned').hidden = EARN.every(v => v > 0);
     setOrder('family');
     renderList();
     const want = decodeURIComponent(location.hash.slice(1));
@@ -863,7 +905,7 @@ function renderPairs(ctx) {
   .bar select { font-size:.85rem; padding:.4rem .5rem; }
   /* Both tracks are fr-sized (with a 0 minimum) so the matrix column's width comes from
      the grid, never from the canvas inside it - see draw()'s measurement note. */
-  .cols { display:grid; grid-template-columns:minmax(0,730px) minmax(0,1fr); gap:1rem; align-items:start; }
+  .cols { display:grid; grid-template-columns:minmax(0,742px) minmax(0,1fr); gap:1rem; align-items:start; }
   @media (max-width:1000px) { .cols { grid-template-columns:minmax(0,1fr); } }
 
   .mxcard { padding:.8rem; display:flex; flex-direction:column; gap:.6rem; align-items:center; }
@@ -896,14 +938,15 @@ function renderPairs(ctx) {
   #side .card h2 em { font-style:normal; font-weight:500; letter-spacing:0; text-transform:none;
     color:var(--faint); font-family:var(--mono); }
   .small { font-size:.78rem; line-height:1.5; margin:-.3rem 0 .6rem; }
-  .sel-head { border-left:3px solid var(--tc); }
   .sh-top { display:flex; align-items:center; gap:.55rem; margin-bottom:.7rem; }
   .sh-emoji { font-size:1.3rem; }
   .sh-name { flex:1; min-width:0; display:flex; flex-direction:column; }
   .sh-name b { font-size:1rem; font-weight:600; }
   .sh-name span { font-size:.74rem; color:var(--muted); }
   .sh-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4rem; }
-  .sh-links { display:flex; gap:.8rem; margin-top:.7rem; font-size:.78rem; }
+  .sh-links { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:1rem; }
+  .sh-links a { text-decoration:none; }
+  .sh-links .btn-ghost { margin-left:auto; }
 
   .prow { display:flex; align-items:center; gap:.5rem; width:100%; text-align:left; padding:.32rem .45rem;
     font-size:.82rem; font-weight:400; color:var(--dim); background:transparent; border:0;
@@ -922,27 +965,30 @@ function renderPairs(ctx) {
   #tip b { display:block; font-size:.84rem; font-weight:600; }
   #tip b.t2::before { content:'+ '; color:var(--faint); }
   #tip span { display:block; color:var(--muted); font-size:.74rem; margin-top:.15rem;
-    font-variant-numeric:tabular-nums; }`;
+    font-variant-numeric:tabular-nums; }
+.sidecol { display:flex; flex-direction:column; gap:.7rem; min-width:0; }
+  #list { border:0; padding:0; max-height:9.5rem; }
+.prow-2 { padding:.45rem; }
+  .prow-2 .pl { display:grid; gap:.1rem; white-space:normal; }
+  .prow-2 .pl > span { display:flex; gap:.5rem; }
+  .prow-2 .pl .pe { flex:0 0 auto; min-width:1.2rem; margin:0; }
+  .prow-2 + .prow-2 { border-top:1px solid var(--outline-subtle); border-radius:0; }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Badge Affinity <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Which badges travel together, counted over every one of the 1,000,001 legal rolls.</p>
+  ${toolHeader({ title: 'Badge Affinity', lede: `Which badges travel together, counted over every one of the 1,000,001 legal rolls.`, stat: (BADGES.length * (BADGES.length - 1) / 2).toLocaleString('en-US'), label: 'badge pairs' })}
 
   <div class="bar">
     <label for="metric">Colour</label>
     <select id="metric">
-      <option value="lift">Lift - vs. chance</option>
-      <option value="cond">P(B | A) - row given column</option>
-      <option value="jac">Jaccard - overlap</option>
+      <option value="lift">Compared with chance</option>
+      <option value="cond">Chance of the column badge, given the row</option>
+      <option value="jac">Overlap</option>
       <option value="count">Shared numbers</option>
     </select>
     <label for="order">Order</label>
     <select id="order">
       <option value="family">Family</option>
-      <option value="cluster">Cluster - by what they co-occur with</option>
+      <option value="cluster">Group badges that travel together</option>
       <option value="ep">EP</option>
       <option value="rate">How often earned</option>
       <option value="alpha">Name</option>
@@ -955,31 +1001,34 @@ function renderPairs(ctx) {
       <div class="leg"><span id="leglo"></span><canvas id="legcv"></canvas><span id="leghi"></span>
         <span id="legmid"></span>
         <span class="legnote"><span><i style="background:#0d0e13"></i>never together</span>
-          <span><i style="background:#1e1216"></i>never earned</span></span></div>
-      <div class="picker">
-        <input id="q" type="search" placeholder="Find a badge…" autocomplete="off">
+          <span id="unearned"><i style="background:#1e1216"></i>never earned</span></span></div>
+    </section>
+    <div class="sidecol">
+      <section class="card picker">
+        <input id="q" type="search" placeholder="Find a badge…" autocomplete="off" aria-label="Find a badge">
         <div id="list"></div>
         <div id="lcount"></div>
-      </div>
-    </section>
-    <div id="side"></div>
+      </section>
+      <div id="side"></div>
+    </div>
   </div>
 
   <div id="tip"></div>
   <footer>
-    <b>Lift</b> is P(A and B) / (P(A) x P(B)): 1x means the two badges are independent, 10x means
+    <b>Compared with chance</b> is lift, P(A and B) / (P(A) x P(B)): 1x means the two badges are independent, 10x means
     earning one makes the other ten times likelier than chance, and <b>never together</b> means no
-    number in the whole range earns both. <b>The bands</b> along the top and left edge colour each
+    number in the whole range earns both. <b>Overlap</b> is the Jaccard index: numbers that earn both,
+    out of numbers that earn either. <b>The bands</b> along the top and left edge colour each
     badge by family, so family blocks stay visible under every ordering.
   </footer>
 </div>
-${overlayHTML('Then counting how often each of the 26,335 badge pairs lands on the same number.')}`;
+${overlayHTML(`Then counting how often each of the ${(BADGES.length * (BADGES.length - 1) / 2).toLocaleString('en-US')} badge pairs lands on the same number.`)}`;
 
   const script = `${BETA_BOOT_JS}
 const __W = ${JSON.stringify(workerSrc(pairsWorker))};
 (${pairsClient.toString()})(__W, ${JSON.stringify(meta)}, ${JSON.stringify(FAMILY_NAMES)}, ${JSON.stringify(pal)});`;
 
-  return betaShell({ title: 'RNGdle - Badge Affinity', width: '1180px', slug: 'pairs', css, body, script });
+  return betaShell({ title: 'RNGdle - Badge Affinity', width: '73rem', slug: 'pairs', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -1532,113 +1581,88 @@ function renderAtlas(ctx) {
   }));
 
   const css = `
-  body { -webkit-user-select:none; user-select:none; }
-  #gl { position:fixed; top:var(--head-h); left:0; width:100%; height:calc(100% - var(--head-h));
-    display:block; cursor:grab; touch-action:none; }
-  #gl:active { cursor:grabbing; }
-  .glass { position:fixed; z-index:5; background:color-mix(in srgb, var(--surface) 88%, transparent); border:1px solid var(--border-2);
-    border-radius:var(--r-card); backdrop-filter:blur(6px); }
-
-  #hud { top:calc(var(--head-h) + 12px); left:12px; width:250px; padding:12px; display:none;
-    flex-direction:column; gap:.7rem; max-height:calc(100vh - var(--head-h) - 24px); overflow:auto; }
-  #hud.on { display:flex; }
-  #hud h1 { font-size:14px; font-weight:650; margin:0; }
-  #hud .sub { font-size:11.5px; color:var(--muted); line-height:1.5; }
-  #hud a.back { font-size:11.5px; color:var(--muted); text-decoration:none; }
-  #hud a.back:hover { color:var(--text); }
-  .ctl { display:flex; flex-direction:column; gap:.25rem; }
-  .ctl > span { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); font-weight:600; }
-  .ctl > span em { font-style:normal; color:var(--muted); font-family:var(--mono); letter-spacing:0; }
-  .ctl select, .ctl input[type=range] { width:100%; }
-  .ctl select { font-size:12px; padding:.35rem .45rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  .chk { display:flex; align-items:center; gap:.45rem; font-size:12px; color:var(--dim); cursor:pointer; }
-  .badgerow { display:flex; gap:5px; }
-  #badge { flex:1; min-width:0; font-size:12px; padding:.35rem .45rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #badgeclear { flex:0 0 auto; padding:.35rem .5rem; font-size:13px; color:var(--muted);
-    background:var(--surface-2); border-color:var(--border-2); }
-  #badgenote { font-size:11px; color:var(--hl-lt); font-family:var(--mono); min-height:1.1em; }
-  .row2 { display:flex; gap:6px; }
-  .row2 button { flex:1; font-size:12px; padding:.4rem .5rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #goto { display:flex; gap:6px; }
-  #gn { flex:1; min-width:0; font-size:12px; padding:.35rem .45rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #goto button { flex:0 0 auto; font-size:12px; padding:.35rem .6rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #peaks { display:flex; flex-direction:column; gap:1px; }
-  .peak { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; width:100%;
-    padding:.28rem .4rem; font-size:12px; font-weight:400; font-family:var(--mono); color:var(--dim);
-    background:transparent; border:0; border-radius:var(--r-sm); }
-  .peak:hover { background:var(--surface-3); border:0; color:var(--text); }
-  .peak em { font-style:normal; font-size:11px; color:var(--faint); }
-
-  #read { top:calc(var(--head-h) + 12px); right:12px; width:210px; padding:11px 12px; display:none; flex-direction:column; gap:.3rem; }
+  .tool-header { margin-bottom:2.5rem; }
+  .tool-header h1, .tool-header p { margin-bottom:0; }
+  .gr-map { aspect-ratio:auto; height:min(44rem, calc(100dvh - 15rem)); background:#08090c; }
+  .gr-title b { color:var(--prose); font-weight:600; }
+  .ctl { display:flex; flex-direction:column; gap:.35rem; }
+  .ctl + .ctl, .ctl + .chk { margin-top:1rem; }
+  .ctl > span { font-size:var(--type-meta-size); font-weight:600; color:var(--prose-3); }
+  .ctl > span em { float:right; font-style:normal; font-family:var(--mono); font-weight:400; color:var(--prose-2); }
+  .ctl select, .ctl input { width:100%; }
+  .chk { display:flex; align-items:center; gap:.5rem; font-size:var(--type-ui-size); color:var(--prose-2); cursor:pointer; }
+  .badgerow, #goto { display:flex; gap:.4rem; }
+  .badgerow input, #goto input { flex:1; min-width:0; }
+  #badgenote:empty { display:none; }
+  #badgenote { font-size:var(--type-meta-size); color:var(--prose-2); }
+  .gr-side .card { margin:0; padding:1rem; }
+  #read { position:absolute; top:.75rem; right:.75rem; z-index:5; width:13rem; padding:.75rem; display:none; flex-direction:column; gap:.3rem;
+    background:var(--surface); border:1px solid var(--outline-strong); border-radius:var(--r-card); box-shadow:0 4px 12px rgba(0,0,0,.25); }
   #read.on { display:flex; }
   .rd-top { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.3rem; }
-  .rd-n { font-family:var(--mono); font-size:1.05rem; font-weight:600; letter-spacing:-.02em; }
-  .rd-row { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
-  .rd-row b { font-family:var(--mono); font-weight:600; color:var(--text); }
-  .rd-open { margin-top:.45rem; font-size:11.5px; text-decoration:none; }
+  .rd-n { font-family:var(--mono); font-size:1.05rem; font-weight:600; }
+  .rd-row { display:flex; justify-content:space-between; font-size:var(--type-meta-size); color:var(--prose-2); }
+  .rd-row b { font-family:var(--mono); font-weight:600; color:var(--prose); }
+  .rd-open { margin-top:.4rem; font-size:var(--type-meta-size); }
+  @media (max-width:640px) { .tool-header { margin-bottom:1.5rem; } }
+  .map-actions { display:flex; flex:0 0 auto; gap:.4rem; }
+  .map-actions button { height:2rem; padding:0 .7rem; font-size:var(--type-meta-size); white-space:nowrap; }
+  #peaks { display:flex; flex-direction:column; gap:1px; }
+  .peak { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; width:100%; padding:.35rem .4rem;
+    font-size:.8rem; font-weight:400; font-family:var(--mono); color:var(--prose); background:transparent; border:0; border-radius:6px; }
+  .peak:hover { background:var(--surface-raised); border:0; }
+  .peak em { font-style:normal; font-size:.75rem; color:var(--prose-3); }`;
 
-  #legend { bottom:12px; right:12px; padding:9px 12px; display:flex; flex-wrap:wrap; gap:.35rem .8rem;
-    max-width:min(420px, 60vw); font-size:11.5px; color:var(--dim); }
-  #legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:.35rem; }
-  #help { bottom:12px; left:12px; padding:7px 11px; font-size:11.5px; color:var(--muted); }
-  #help b { color:var(--dim); font-weight:600; }
-  @media (max-width:760px) { #legend, #help { display:none; } #hud { width:210px; } }`;
-
-  const legend = tiers.slice().reverse().map(t =>
-    `<span><i style="background:${t.accent}"></i>${t.label}</span>`).join('');
-
-  const body = `<canvas id="gl"></canvas>
-<div id="hud" class="glass">
-  <div>
-    <h1>EP Atlas <span class="beta-tag">beta</span></h1>
-    <div class="sub">All 1,000,000 numbers as terrain - across is n mod 1000, back is n / 1000,
-      up is EP.</div>
-    <a class="back" href="/other">&larr; Other tools</a>
-  </div>
-  <label class="ctl"><span>Colour</span>
-    <select id="mode">
-      <option value="0">Card tier</option>
-      <option value="1">Height</option>
-      <option value="2">Badges earned</option>
-    </select></label>
-  <label class="ctl"><span>Height from</span>
-    <select id="hsrc">
-      <option value="log">EP - log scale</option>
-      <option value="lin">EP - linear</option>
-      <option value="count">Badges earned</option>
-    </select></label>
-  <label class="ctl"><span>Detail</span>
-    <select id="res">
-      <option value="250">250 x 250 - fast</option>
-      <option value="500">500 x 500</option>
-      <option value="1000" selected>1000 x 1000 - every number</option>
-    </select></label>
-  <label class="ctl"><span>Exaggeration <em id="exagv">1x</em></span>
-    <input id="exag" type="range" min=".25" max="3" step=".05" value="1"></label>
-  <label class="chk"><input id="grid" type="checkbox" checked> 100k gridlines</label>
-  <div class="ctl"><span>Light up a badge</span>
-    <div class="badgerow">
-      <input id="badge" list="badgelist" type="text" placeholder="any badge…" autocomplete="off">
-      <button type="button" id="badgeclear" title="Clear the overlay">&times;</button>
+  const body = `<div class="wrap">
+  <header class="tool-header flex items-start justify-between gap-6">
+    <div class="min-w-0">
+      <h1 class="type-page-title text-prose">EP Atlas</h1>
+      <p class="type-prose mt-2 text-prose-2">The whole range as terrain. Every number is a point: the last three digits run across, the first three run back, and the height is its score.</p>
     </div>
-    <div id="badgenote"></div>
-  </div>
-  <datalist id="badgelist">${LABELS.map(l => `<option value="${esc(l)}"></option>`).join('')}</datalist>
-  <div class="row2"><button type="button" id="top">Top down</button>
-    <button type="button" id="reset">Reset</button></div>
-  <form id="goto"><input id="gn" type="text" inputmode="numeric" placeholder="Fly to number…"
-    autocomplete="off"><button type="submit">Go</button></form>
-  <div class="ctl"><span>Tallest points</span><div id="peaks"></div></div>
+    <div class="shrink-0 text-right">
+      <div class="type-data text-2xl font-bold text-prose">1,000,000</div>
+      <div class="type-label text-muted">numbers</div>
+    </div>
+  </header>
+  <section class="gr-layout">
+    <div>
+      <div class="polished-card gr-stage">
+        <div class="gr-stage-head">
+          <div class="gr-title type-ui"><b>Drag</b> to orbit, <b>shift-drag</b> to pan, <b>scroll</b> to zoom, <b>click</b> to read a number</div>
+          <div class="map-actions"><button type="button" id="top">Top down</button><button type="button" id="reset">Reset</button></div>
+        </div>
+        <div class="gr-map"><canvas id="gl" aria-label="Terrain of every number's score"></canvas><div id="read"></div></div>
+        <div class="gr-legend-row"><div id="legend" class="gr-legend type-meta">${tiers.slice().reverse().map(t =>
+    `<span><i class="gr-sw" style="background:${t.accent}"></i>${t.label}</span>`).join('')}</div></div>
+      </div>
+    </div>
+    <div id="hud" class="gr-side">
+      <div class="card">
+        <label class="ctl"><span>Colour</span><select id="mode">
+          <option value="0">Rarity</option><option value="1">Height</option><option value="2">Badges earned</option></select></label>
+        <label class="ctl"><span>Height</span><select id="hsrc">
+          <option value="log">EP, log scale</option><option value="lin">EP, linear</option><option value="count">Badges earned</option></select></label>
+        <label class="ctl"><span>Detail</span><select id="res">
+          <option value="250">250 x 250, fastest</option><option value="500">500 x 500</option><option value="1000" selected>Every number</option></select></label>
+        <label class="ctl"><span>Exaggeration <em id="exagv">1x</em></span>
+          <input id="exag" type="range" min=".25" max="3" step=".05" value="1"></label>
+        <label class="chk"><input id="grid" type="checkbox" checked> 100k gridlines</label>
+      </div>
+      <div class="card">
+          <div class="ctl"><span>Light up a badge</span>
+            <div class="badgerow"><input id="badge" list="badgelist" type="text" placeholder="Any badge…" autocomplete="off" aria-label="Badge to light up">
+              <button type="button" id="badgeclear" aria-label="Clear the badge">&times;</button></div>
+            <div id="badgenote"></div></div>
+          <datalist id="badgelist">${LABELS.map(l => `<option value="${esc(l)}"></option>`).join('')}</datalist>
+        </div>
+      <div class="card">
+        <div class="ctl"><span>Tallest points</span>
+          <form id="goto"><input id="gn" type="text" inputmode="numeric" placeholder="Fly to number…" autocomplete="off" aria-label="Fly to number"><button type="submit">Go</button></form>
+          <div id="peaks"></div></div>
+      </div>
+    </div>
+  </section>
 </div>
-<div id="read" class="glass"></div>
-<div id="legend" class="glass">${legend}</div>
-<div id="help" class="glass"><b>Drag</b> to orbit · <b>Shift-drag</b> to pan · <b>Wheel</b> to zoom ·
-  <b>Click</b> a point to read it</div>
 ${overlayHTML('Then lifting the 1000x1000 map into a height field.')}`;
 
   const script = `${BETA_BOOT_JS}
@@ -1646,7 +1670,7 @@ const __W = ${JSON.stringify(workerSrc(atlasWorker))};
 (${atlasClient.toString()})(__W, ${JSON.stringify(tiers)}, ${JSON.stringify(LABELS)});`;
 
   return betaShell({
-    title: 'RNGdle - EP Atlas', slug: 'atlas', full: true, css, body, script,
+    title: 'RNGdle - EP Atlas', slug: 'atlas', width: '73rem', css, body, script,
     viewport: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no',
   });
 }
@@ -1749,14 +1773,17 @@ function economyClient(WORKER_SRC, META, FAMS, PAL, TIERS) {
   let EARN = null, SCORE = null, N = 0, FIT = null, ROWS = [];
 
   // --- chart: the price law ----------------------------------------------
-  const W = 720, H = 440, M = { l: 62, r: 18, t: 18, b: 46 };
+  let W = 720, H = 440;
+  const M = { l: 62, r: 18, t: 18, b: 46 };
   const px = v => M.l + (v - FIT.x0) / (FIT.x1 - FIT.x0) * (W - M.l - M.r);
   const py = v => H - M.b - (v - FIT.y0) / (FIT.y1 - FIT.y0) * (H - M.t - M.b);
 
   function chart() {
+    // Drawn at the width it is shown at, so the labels never shrink with the plot.
+    W = Math.max(300, $('chart').clientWidth || 720); H = W < 520 ? 340 : 440;
     const g = [];
     const xt = [], yt = [];
-    for (let e = Math.ceil(FIT.x0); e <= Math.floor(FIT.x1); e++) xt.push(e);
+    for (let e = Math.ceil(FIT.x0); e <= Math.floor(FIT.x1); e += W < 520 ? 2 : 1) xt.push(e);
     for (let e = Math.ceil(FIT.y0); e <= Math.floor(FIT.y1); e++) yt.push(e);
 
     for (const e of xt) {
@@ -1806,7 +1833,7 @@ function economyClient(WORKER_SRC, META, FAMS, PAL, TIERS) {
   // per badge, on an axis that spans half a percent, with one lane per rarity tier so
   // the points do not pile up.
   function residualChart() {
-    const RW = 720, RH = 168, RM = { l: 84, r: 18, t: 14, b: 34 };
+    const RW = Math.max(300, $('resid').clientWidth || 720), RH = 168, RM = { l: 84, r: 18, t: 14, b: 34 };
     const vals = ROWS.map(r => r.ev);
     const lo = Math.min(...vals), hi = Math.max(...vals);
     const pad = (hi - lo) * 0.12 || 0.1;
@@ -1818,7 +1845,8 @@ function economyClient(WORKER_SRC, META, FAMS, PAL, TIERS) {
     // Five ticks across whatever range the data actually spans - which is tiny, so
     // there is no sensible round-number step to pick in advance.
     const g = [], ticks = [];
-    for (let k = 0; k <= 4; k++) ticks.push(x0 + k * (x1 - x0) / 4);
+    const steps = RW < 520 ? 2 : 4;
+    for (let k = 0; k <= steps; k++) ticks.push(x0 + k * (x1 - x0) / steps);
     for (const t of ticks) {
       g.push(`<line class="grid" x1="${rx(t).toFixed(1)}" y1="${RM.t}" x2="${rx(t).toFixed(1)}" y2="${RH - RM.b}"/>`);
       g.push(`<text class="ax" x="${rx(t).toFixed(1)}" y="${RH - RM.b + 15}" text-anchor="middle">${t.toFixed(2)}</text>`);
@@ -2006,7 +2034,10 @@ function economyClient(WORKER_SRC, META, FAMS, PAL, TIERS) {
 
     $('slope').textContent = b.toFixed(3);
     $('konst').textContent = Math.pow(10, a).toFixed(1);
+    $('report').classList.add('on');               // the charts measure their own width
     chart(); residualChart(); tables(); stats(totalEP); dominance(data);
+    addEventListener('resize', () => { chart(); residualChart(); });
+    $('th-stat').textContent = fmt(totalEP / N);
     $('report').classList.add('on');
   });
 }
@@ -2079,21 +2110,32 @@ function renderEconomy(ctx) {
     background:var(--surface); border:1px solid var(--border-2); border-radius:var(--r-ctl); font-size:.78rem;
     box-shadow:0 10px 30px rgba(0,0,0,.25); }
   #tip b { display:block; font-size:.84rem; margin-bottom:.15rem; }
-  #tip span { display:block; color:var(--muted); font-size:.74rem; line-height:1.5; }`;
+  #tip span { display:block; color:var(--muted); font-size:.74rem; line-height:1.5; }
+#report.on { display:flex; flex-direction:column; gap:1.5rem; }
+  #report > * { margin:0; }
+  .grid2 { gap:1.5rem; }
+.ckey { display:flex; flex-wrap:wrap; gap:.35rem 1rem; margin:.25rem 0 1rem; font-size:var(--type-meta-size); color:var(--prose-2); }
+  .ckey span { display:inline-flex; align-items:center; gap:.4rem; }
+  .ckey i { width:.6rem; height:.6rem; border-radius:50%; }
+  .ckey .hollow { border:1px solid var(--prose-3); }
+  .ckey b { width:1.4rem; border-top:1.5px dashed var(--hl); }
+.dompair { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px,100%),1fr)); gap:1.5rem 2rem; margin-top:1.25rem; }
+  .dompair > div { display:flex; flex-direction:column; min-width:0; }
+  .dompair h3 { margin:0 0 .5rem; font-size:var(--type-ui-size); font-weight:600; text-transform:none; }
+  .dompair h3 span { margin-left:.35rem; font-weight:400; font-size:var(--type-meta-size); color:var(--prose-3); }
+  #domtiers { margin-top:0; }
+  #domhist { flex:1; min-height:11rem; margin-top:0; }
+  .domax { font-size:var(--type-meta-size); }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Badge Economy <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Every badge is priced at exactly 100 / its own odds - so what makes one worth more
-    than another?</p>
+  ${toolHeader({ title: 'Badge Economy', lede: `Every badge is priced at exactly 100 divided by its own odds. So what makes one worth more than another?`, stat: '', label: 'mean roll EP' })}
 
   <div id="report">
     <div id="stats"></div>
 
     <section class="card chartcard">
       <h2>Price against rarity</h2>
+      <div class="ckey">${tiers.map(t => `<span><i style="background:${t.accent}"></i>${t.label}</span>`).join('')}<span><i class="hollow"></i>Never pays</span><span><b></b>100 / odds</span></div>
       <div id="chart"></div>
       <p class="chart-note">Every badge, plotted by how often it is earned against what it pays; both axes
         logarithmic. The points do not scatter around the <span class="swatch"></span> line, they sit on it.
@@ -2123,9 +2165,11 @@ function renderEconomy(ctx) {
         is rare because it collected <b>one</b> rare badge, and by the top tier that single badge is
         nearly the whole score.</p>
       <div class="tiles" id="domstats"></div>
-      <div id="domtiers"></div>
-      <div id="domhist"></div>
-      <div class="domax"><span>none of it</span><span>half</span><span>all of it</span></div>
+      <div class="dompair">
+        <div><h3>By rarity <span>biggest badge's share of the score</span></h3><div id="domtiers"></div></div>
+        <div><h3>All numbers <span>how many sit at each share</span></h3><div id="domhist"></div>
+          <div class="domax"><span>0%</span><span>50%</span><span>100%</span></div></div>
+      </div>
     </section>
 
     <div class="grid2">
@@ -2169,7 +2213,7 @@ const __W = ${JSON.stringify(workerSrc(economyWorker))};
 (${economyClient.toString()})(__W, ${JSON.stringify(meta)}, ${JSON.stringify(FAMILY_NAMES)},
   ${JSON.stringify(pal)}, ${JSON.stringify(tiers)});`;
 
-  return betaShell({ title: 'RNGdle - Badge Economy', width: '1000px', slug: 'economy', css, body, script });
+  return betaShell({ title: 'RNGdle - Badge Economy', width: '65rem', slug: 'economy', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -2248,6 +2292,7 @@ function spectrumClient(WORKER_SRC, META, FAMS, PAL) {
   const cv = $('spec'), ctx = cv.getContext('2d');
   const off = document.createElement('canvas');
   const RH = 4;                                   // on-screen pixels per badge row
+  let GUT = 12;                                   // left gutter: a colour strip, wider when it holds names
 
   // --- derived per-badge measures ----------------------------------------
   // Normalised entropy of the block distribution: 1 = spread evenly over the whole
@@ -2303,12 +2348,15 @@ function spectrumClient(WORKER_SRC, META, FAMS, PAL) {
     }
     octx.putImageData(img, 0, 0);
 
-    const gut = 12;                                // family colour gutter on the left
     // The floor is only for the not-yet-laid-out case (clientWidth 0, where a canvas
     // silently keeps its 300px default instead of erroring) - a real narrow
     // measurement has to win, or the canvas widens the page on a phone.
-    const measured = cv.parentElement.clientWidth - 2;
+    const card = cv.parentElement, cs = getComputedStyle(card);
+    const measured = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const cw = measured > 40 ? measured : 280;
+    const named = sort === 'family' && cw > 620;
+    const gut = GUT = named ? 132 : 12;
+    document.querySelectorAll('.xax').forEach(x => { x.style.paddingLeft = (named ? gut - 12 : 0) + 'px'; });
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     cv.style.width = cw + 'px'; cv.style.height = (B * RH) + 'px';
     cv.width = cw * dpr; cv.height = B * RH * dpr;
@@ -2318,7 +2366,21 @@ function spectrumClient(WORKER_SRC, META, FAMS, PAL) {
     ctx.drawImage(off, 0, 0, w, h, gut, 0, cw - gut, B * RH);
     for (let r = 0; r < B; r++) {
       ctx.fillStyle = META[order[r]][4] < 0 ? '#2a2d36' : `hsl(${(META[order[r]][4] * 47) % 360} 45% ${META[order[r]][4] % 2 ? 42 : 56}%)`;
-      ctx.fillRect(0, r * RH, gut - 3, RH);
+      ctx.fillRect(gut - 12, r * RH, 9, RH);
+    }
+    if (named) {
+      const style = getComputedStyle(document.body);
+      ctx.fillStyle = style.getPropertyValue('--surface'); ctx.fillRect(0, 0, gut - 12, B * RH);
+      ctx.fillStyle = style.getPropertyValue('--prose-2'); ctx.font = '10px ' + style.fontFamily;
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for (let r = 0; r < B;) {
+        const f = META[order[r]][4];
+        let e = r;
+        while (e < B && META[order[e]][4] === f) e++;
+        // Under three rows there is no room for a line of text.
+        if (e - r >= 3) ctx.fillText(f < 0 ? 'Standalone' : FAMS[f], gut - 18, (r + e) / 2 * RH, gut - 22);
+        r = e;
+      }
     }
     const mark = (b, colour, wdt) => {
       const r = order.indexOf(b);
@@ -2412,7 +2474,7 @@ function spectrumClient(WORKER_SRC, META, FAMS, PAL) {
     if (i !== hover) { hover = i; draw(); }
     if (i < 0) { tip.style.display = 'none'; return; }
     const r = cv.getBoundingClientRect();
-    const gut = 12, cw = r.width;
+    const gut = GUT, cw = r.width;
     const col = Math.max(0, Math.min(BLK - 1, Math.floor((ev.clientX - r.left - gut) / (cw - gut) * BLK)));
     const lo = col * 1000;
     tip.innerHTML = `<b>${META[i][1]} ${META[i][0]}</b>
@@ -2450,7 +2512,12 @@ function spectrumClient(WORKER_SRC, META, FAMS, PAL) {
     reorder();
     const want = decodeURIComponent(location.hash.slice(1));
     const hit = want ? META.findIndex(m => m[0] === want) : -1;
-    if (hit >= 0) { sel = hit; draw(); }
+    // Never open on an empty panel. With nothing in the link, explain the common badge
+    // whose earners are bunched up the most: its profile has the most to show.
+    let odd = order[0];
+    for (let i = 0; i < B; i++) if (total[i] >= N / 50 && (total[odd] < N / 50 || SPREAD[i] < SPREAD[odd])) odd = i;
+    sel = hit >= 0 ? hit : odd;
+    draw();
     detail(sel);
   });
 }
@@ -2507,15 +2574,13 @@ function renderSpectrum(ctx) {
     box-shadow:0 10px 30px rgba(0,0,0,.25); }
   #tip b { display:block; font-size:.84rem; font-weight:600; }
   #tip span { display:block; color:var(--muted); font-size:.74rem; margin-top:.15rem;
-    font-variant-numeric:tabular-nums; }`;
+    font-variant-numeric:tabular-nums; }
+.dstats .stat { padding-inline:.5rem; }
+  .dstats .stat .v { font-size:.9rem; overflow-wrap:normal; }
+.xax-top { position:sticky; top:0; z-index:2; margin:-.7rem 0 0; padding:.6rem 0 .4rem 12px; background:var(--surface); border-radius:var(--r-card) var(--r-card) 0 0; }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Badge Spectrum <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">All 233 badges at once: one row each, one column per thousand numbers, brightness for
-    how many of them earn it.</p>
+  ${toolHeader({ title: 'Badge Spectrum', lede: `All 233 badges at once: one row each, one column per thousand numbers, brighter where more of them earn it.`, stat: String(BADGES.length), label: 'badges' })}
 
   <div id="page">
     <div class="bar">
@@ -2537,6 +2602,7 @@ function renderSpectrum(ctx) {
 
     <div class="cols">
       <section class="card speccard">
+        <div class="xax xax-top" aria-hidden="true"><span>0</span><span>250,000</span><span>500,000</span><span>750,000</span><span>1,000,000</span></div>
         <canvas id="spec" aria-label="233 badge density stripes across the number range"></canvas>
         <div class="xax"><span>0</span><span>250,000</span><span>500,000</span><span>750,000</span><span>1,000,000</span></div>
       </section>
@@ -2560,7 +2626,7 @@ ${overlayHTML('Then counting, for each badge, how many of every thousand numbers
 const __W = ${JSON.stringify(workerSrc(spectrumWorker))};
 (${spectrumClient.toString()})(__W, ${JSON.stringify(meta)}, ${JSON.stringify(FAMILY_NAMES)}, ${JSON.stringify(pal)});`;
 
-  return betaShell({ title: 'RNGdle - Badge Spectrum', width: '1180px', slug: 'spectrum', css, body, script });
+  return betaShell({ title: 'RNGdle - Badge Spectrum', width: '73rem', slug: 'spectrum', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -2666,21 +2732,13 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
   // EP runs to nine figures at the top of the range and a stat tile is 150px wide.
   const compact = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M'
     : n >= 1e4 ? (n / 1e3).toFixed(0) + 'k' : fmt(n);
-  let W = null, fix = [-1, -1, -1, -1, -1, -1], Q = null, P99 = 0, busy = false;
+  let W = null, fix = [-1, -1, -1, -1, -1, -1], Q = null, P99 = 0, LG = 1, busy = false;
   let metric = 'ep';
 
   const METRICS = {
     ep: { label: 'mean EP', val: (ep, n, t) => n ? ep / n : 0, fmt: v => fmt(v) },
     top: { label: 'chance of a top 1% number', val: (ep, n, t) => n ? t / n : 0, fmt: v => (v * 100).toFixed(2) + '%' },
   };
-
-  const RAMP = [[16, 18, 24], [30, 44, 74], [46, 96, 150], [104, 160, 224], [200, 220, 250], [255, 250, 238]];
-  function ramp(t) {
-    t = t <= 0 ? 0 : t >= 1 ? 1 : t;
-    const x = t * (RAMP.length - 1), i = Math.min(RAMP.length - 2, x | 0), f = x - i;
-    const a = RAMP[i], b = RAMP[i + 1];
-    return `rgb(${(a[0] + (b[0] - a[0]) * f) | 0},${(a[1] + (b[1] - a[1]) * f) | 0},${(a[2] + (b[2] - a[2]) * f) | 0})`;
-  }
 
   // --- board -------------------------------------------------------------
   function board() {
@@ -2694,7 +2752,13 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
       const v = M.val(cEP[k], cN[k], cTop[k]);
       if (v < lo) lo = v; if (v > hi) hi = v;
     }
-    const span = hi - lo || 1;
+    // Shaded against the average of what is left, the way the Neighbours board is.
+    const mid = metric === 'ep' ? Q.meanEP : Q.pTop;
+    const span = Math.max(hi - mid, mid - lo) || 1;
+    const shade = v => {
+      const r = (v - mid) / span, a = Math.min(.85, Math.abs(r) * .8 + .06);
+      return `color-mix(in srgb, var(${r >= 0 ? '--status-success' : '--status-danger'}) ${(a * (r >= 0 ? 90 : 65)).toFixed(0)}%, var(--surface-dim))`;
+    };
 
     const cols = [];
     for (let p = 0; p < 6; p++) {
@@ -2708,12 +2772,11 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
         }
         if (!cN[k]) { cells.push(`<div class="cell none" title="no number left with a ${d} here">${d}</div>`); continue; }
         const v = M.val(cEP[k], cN[k], cTop[k]);
-        const t = (v - lo) / span;
-        cells.push(`<button type="button" class="cell live" data-p="${p}" data-d="${d}"
-          style="background:${ramp(t)};color:${t > .6 ? '#0a1220' : '#e7e8ea'}"
-          title="${d} here: ${M.fmt(v)} across ${fmt(cN[k])} numbers">${d}<em>${M.fmt(v)}</em></button>`);
+        cells.push(`<button type="button" class="cell live${v === hi ? ' best' : ''}" data-p="${p}" data-d="${d}"
+          style="background:${shade(v)}"
+          title="${d} here: ${M.fmt(v)} across ${fmt(cN[k])} numbers">${v === hi ? '<span class="nb-mk">&#9733;</span>' : ''}${d}<em>${M.fmt(v)}</em></button>`);
       }
-      cols.push(`<div class="col${fix[p] >= 0 ? ' fixed' : ''}">
+      cols.push(`<div class="col${fix[p] >= 0 ? ' is-locked' : ''}">
         <div class="chead">${fix[p] >= 0
           ? `<button type="button" class="unlock" data-un="${p}" title="Unlock this position">${fix[p]}<span>&times;</span></button>`
           : `<span class="q">?</span>`}</div>
@@ -2728,9 +2791,9 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
   function tierOf(ep) { let t = TIERS[0]; for (const x of TIERS) if (ep >= x.lo) t = x; return t; }
 
   function summary() {
-    const pat = fix.map(d => d < 0 ? '<i>?</i>' : d).join('');
     const bt = tierOf(Q.bestEP);
-    $('pattern').innerHTML = pat;
+    $('th-stat').textContent = fmt(Q.count);
+
     $('summary').innerHTML = `
       <div class="stat stat-lg"><span class="k">Numbers left</span><span class="v">${fmt(Q.count)}</span>
         <span class="sub">${(100 * Q.count / 900000).toFixed(Q.count < 900 ? 4 : 2)}% of the six-digit range</span></div>
@@ -2765,7 +2828,10 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
     const hist = new Float64Array(Q.hist);
     const mx = Math.max(...hist) || 1;
     $('hist').innerHTML = Array.from(hist, (v, i) =>
-      `<i style="height:${(100 * v / mx).toFixed(1)}%" title="${fmt(v)} numbers"></i>`).join('');
+      `<i style="height:${(100 * v / mx).toFixed(1)}%${v ? '' : ';min-height:0'}" title="${fmt(v)} numbers"></i>`).join('') +
+      `<b style="left:${(100 * Math.log10(1 + Q.meanEP) / LG).toFixed(1)}%"><span>average ${fmt(Q.meanEP)}</span></b>`;
+    $('histax').innerHTML = [[100, '100'], [1e4, '10k'], [1e6, '1M'], [1e8, '100M']].map(([v, l]) =>
+      `<span style="left:${(100 * Math.log10(1 + v) / LG).toFixed(1)}%">${l}</span>`).join('');
   }
 
   // --- driving the worker -------------------------------------------------
@@ -2811,7 +2877,7 @@ function oracleClient(WORKER_SRC, TIERS, META, PAL) {
   $('metric').addEventListener('change', e => { metric = e.target.value; board(); });
 
   betaBoot(WORKER_SRC, got).then(({ worker, data }) => {
-    W = worker; Q = data; P99 = data.p99;
+    W = worker; Q = data; P99 = data.p99; LG = Math.log10(1 + data.max);
     $('page').classList.add('on');
     const pat = (new URLSearchParams(location.search).get('fix') || '').slice(0, 6);
     // A leading 0 has no six-digit numbers behind it, so ignore it rather than showing
@@ -2838,10 +2904,6 @@ function renderOracle(ctx) {
   .bar label { font-size:.78rem; color:var(--muted); }
   .bar select { font-size:.85rem; padding:.4rem .5rem; }
   .bar .grow { flex:1; }
-
-  #pattern { font-family:var(--mono); font-size:2.1rem; font-weight:600; letter-spacing:.14em;
-    margin-bottom:.9rem; }
-  #pattern i { font-style:normal; color:var(--faint); }
 
   .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,320px); gap:1rem; align-items:start; }
   @media (max-width:980px) { .cols { grid-template-columns:minmax(0,1fr); } }
@@ -2889,15 +2951,24 @@ function renderOracle(ctx) {
   .bpill { font-size:.74rem; text-decoration:none; padding:.2rem .5rem; border-radius:var(--r-pill);
     color:var(--text); background:color-mix(in srgb, var(--tc) 12%, var(--surface-2));
     border:1px solid color-mix(in srgb, var(--tc) 40%, transparent); white-space:nowrap; }
-  .bpill:hover { background:color-mix(in srgb, var(--tc) 26%, var(--surface-2)); }`;
+  .bpill:hover { background:color-mix(in srgb, var(--tc) 26%, var(--surface-2)); }
+.chead { height:3rem; }
+  .chead .q, .unlock { font-size:1.9rem; font-weight:700; line-height:1; }
+  .unlock { position:relative; padding:.35rem .7rem; color:var(--prose); background:var(--surface-raised); border-color:var(--outline-strong); }
+  .unlock span { position:absolute; top:.1rem; right:.25rem; font-size:.8rem; line-height:1; color:var(--prose-3); }
+.cell.live { position:relative; color:var(--prose); }
+  .cell.live.best { border-color:var(--status-success); outline:1.5px solid var(--status-success); outline-offset:0; }
+.under { margin-top:1rem; }
+  .under > .card { display:flex; flex-direction:column; }
+  .under #hist { flex:1; min-height:6.5rem; }
+#hist { position:relative; height:96px; padding:1.1rem 0 0; }
+  #hist b { position:absolute; top:0; bottom:0; border-left:1.5px dashed var(--prose); }
+  #hist b span { position:absolute; top:.1rem; left:.35rem; font-size:.68rem; font-weight:400; white-space:nowrap; color:var(--prose-2); }
+  .histax { position:relative; height:1rem; }
+  .histax span { position:absolute; transform:translateX(-50%); }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Digit Oracle <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Lock a digit and every remaining choice is re-scored against the numbers that still
-    match. Six-digit numbers only.</p>
+  ${toolHeader({ title: 'Digit Oracle', lede: `Lock a digit and every remaining choice is re-scored against the numbers that still match. Six-digit numbers only.`, stat: '', label: 'numbers left' })}
 
   <div id="page">
     <div class="bar">
@@ -2911,21 +2982,21 @@ function renderOracle(ctx) {
       <button type="button" id="reset" class="btn-sm btn-ghost">Reset</button>
     </div>
 
-    <div id="pattern"></div>
-
     <div class="cols">
       <section class="card"><div id="board"></div></section>
       <div id="side">
         <div id="summary"></div>
-        <section class="card"><h2>Where the survivors score</h2>
-          <p class="muted small">EP of every number that still matches, on a log axis.</p>
-          <div id="hist"></div>
-          <div class="histax"><span>low EP</span><span>high EP</span></div>
-        </section>
         <section class="card" id="sure"></section>
-        <section class="card"><h2>Best still reachable</h2>
-          <div id="tops"></div></section>
       </div>
+    </div>
+    <div class="nb-two under">
+      <section class="card"><h2>Where the survivors score</h2>
+        <p class="muted small">EP of every number that still matches, on a log axis.</p>
+        <div id="hist"></div>
+        <div class="histax" id="histax"></div>
+      </section>
+      <section class="card"><h2>Best still reachable</h2>
+        <div id="tops"></div></section>
     </div>
   </div>
 
@@ -2943,7 +3014,7 @@ ${overlayHTML('Then scoring every digit in every position against the 900,000 si
 const __W = ${JSON.stringify(workerSrc(oracleWorker))};
 (${oracleClient.toString()})(__W, ${JSON.stringify(tiers)}, ${JSON.stringify(meta)}, ${JSON.stringify(pal)});`;
 
-  return betaShell({ title: 'RNGdle - Digit Oracle', width: '1080px', slug: 'oracle', css, body, script });
+  return betaShell({ title: 'RNGdle - Digit Oracle', width: '65rem', slug: 'oracle', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -3083,7 +3154,7 @@ function collectorClient(WORKER_SRC, META) {
   const reachable = () => { let c = 0; for (let i = 0; i < B; i++) if (EARN[i]) c++; return c; };
 
   function curve() {
-    const W = 760, H = 240, M = { l: 46, r: 14, t: 14, b: 34 };
+    const W = Math.max(300, $('curve').clientWidth || 760), H = 240, M = { l: 46, r: 14, t: 14, b: 34 };
     const maxLg = 7;                              // 1 .. 10,000,000 rolls
     const R = reachable();
     const cx = n => M.l + (Math.log10(n) / maxLg) * (W - M.l - M.r);
@@ -3115,26 +3186,29 @@ function collectorClient(WORKER_SRC, META) {
   }
 
   let CX = null;
-  function atRolls() {
-    const n = Math.round(Math.pow(10, Number($('nrolls').value) / 20));
+  function atRolls(typed) {
+    const n = typed > 0 ? typed : Math.round(Math.pow(10, Number($('nrolls').value) / 20));
     const e = expected(n), R = reachable();
-    $('nrollsv').textContent = fmt(n);
+    if (!(typed > 0)) $('nrollsv').value = fmt(n);
     const missing = [];
     for (let i = 0; i < B; i++) {
       if (!EARN[i]) continue;
       const p = Math.pow(1 - EARN[i] / N, n);     // still missing after n rolls
       if (p > 0.5) missing.push({ i, p });
     }
-    missing.sort((a, b) => b.p - a.p);
+    // Closest to arriving first. The one-number badges never separate, so count them instead.
+    const solo = missing.filter(m => EARN[m.i] === 1);
+    const near = missing.filter(m => EARN[m.i] > 1).sort((a, b) => a.p - b.p);
     $('atn').innerHTML = `
       <div class="stat stat-lg"><span class="k">Badges by then</span><span class="v">${e.toFixed(1)}</span>
         <span class="sub">of ${R} reachable</span></div>
       <div class="stat stat-lg"><span class="k">Still missing</span><span class="v">${(R - e).toFixed(1)}</span>
         <span class="sub">${missing.length} of them more likely absent than present</span></div>`;
-    $('missing').innerHTML = missing.slice(0, 10).map(m =>
+    $('missing').innerHTML = (solo.length ? `<p class="small muted">${solo.length} badges with a single number behind them, ${
+      (100 * (1 - solo[0].p)).toFixed(solo[0].p > .999 ? 2 : 1)}% likely each. After those, the closest to arriving:</p>` : '') + near.slice(0, 8).map(m =>
       `<a class="mrow" href="/badges/${META[m.i][5].toLowerCase()}"><span class="me">${META[m.i][1]}</span>
         <span class="ml">${META[m.i][0]}</span>
-        <span class="mv">${(100 * m.p).toFixed(1)}% absent</span></a>`).join('') ||
+        <span class="mv">${(100 * (1 - m.p)).toFixed(0)}% likely</span></a>`).join('') ||
       '<p class="muted small">Every badge is more likely to be in the collection than not.</p>';
     const mk = document.getElementById('cmark');
     if (mk && CX) { const x = CX.cx(Math.max(1, n)).toFixed(1); mk.setAttribute('x1', x); mk.setAttribute('x2', x); }
@@ -3153,10 +3227,11 @@ function collectorClient(WORKER_SRC, META) {
         number</b> in the whole range - ${solo.slice(0, 6).map(r => META[r.i][0]).join(', ')} and
         ${solo.length - 6} more. Each is a 1-in-${fmt(N)} roll on its own, and between them they set
         the floor on everything below.</p>` : '') +
-      rest.slice(0, 12).map(r =>
-        `<a class="mrow" href="/badges/${META[r.i][5].toLowerCase()}"><span class="me">${META[r.i][1]}</span>
-          <span class="ml">${META[r.i][0]}<em>${fmt(EARN[r.i])} numbers earn it</em></span>
-          <span class="mv">${compact(1 / r.p)} rolls</span></a>`).join('');
+      `<div class="tablewrap"><table class="pr-table"><thead><tr><th>Badge</th><th class="num">Average wait</th>
+        <th class="num wide">At one a day</th><th class="num wide">Earners</th></tr></thead><tbody>${
+        rest.slice(0, 12).map(r => `<tr><td><a href="/badges/${META[r.i][5].toLowerCase()}">${META[r.i][1]} &nbsp;${META[r.i][0]}</a></td>
+          <td class="num pr-ep">${fmt(1 / r.p)} rolls</td><td class="num wide">${fmt(1 / r.p / 365)} years</td>
+          <td class="num pr-dim wide">${fmt(EARN[r.i])}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
   function completion() {
@@ -3178,8 +3253,10 @@ function collectorClient(WORKER_SRC, META) {
     for (let i = 0; i < n; i++) bins[Math.min(BINS - 1, ((T[i] - lo) / span * BINS) | 0)]++;
     const mx = Math.max(...bins);
     $('dhist').innerHTML = Array.from(bins, v =>
-      `<i style="height:${(100 * v / mx).toFixed(1)}%"></i>`).join('');
-    $('dhistax').innerHTML = `<span>${compact(lo)}</span><span>${compact(hi)}</span>`;
+      `<i style="height:${(100 * v / mx).toFixed(1)}%"></i>`).join('') +
+      [[0.1, 'lucky 10%'], [0.5, 'typical'], [0.9, 'unlucky 10%']].map(([f, l]) =>
+        `<b style="left:${(100 * (q(f) - lo) / span).toFixed(1)}%"><span>${l}</span></b>`).join('');
+    $('dhistax').innerHTML = `<span>${compact(lo)}</span><span>rolls to finish, 240 runs</span><span>${compact(hi)}</span>`;
   }
 
   function coverHTML(cover, uncovered) {
@@ -3194,12 +3271,21 @@ function collectorClient(WORKER_SRC, META) {
         <span class="cg">+${gain}</span></a>`).join('');
   }
 
-  $('nrolls').addEventListener('input', atRolls);
+  $('nrolls').addEventListener('input', () => atRolls());
+  $('nrollsv').addEventListener('input', e => {
+    const n = Math.min(1e7, Number(e.target.value.replace(/\D/g, '')));
+    if (!n) return;
+    $('nrolls').value = 20 * Math.log10(n);
+    atRolls(n);
+  });
+  $('nrollsv').addEventListener('blur', e => { e.target.value = fmt(Math.min(1e7, Number(e.target.value.replace(/\D/g, '')) || 1000)); });
 
   betaBoot(WORKER_SRC).then(({ data }) => {
     EARN = new Float64Array(data.earn); N = data.N; T = new Float64Array(data.times);
     $('page').classList.add('on');
     CX = curve();
+    addEventListener('resize', () => { CX = curve(); atRolls(); });
+    $('th-stat').textContent = compact(T[T.length >> 1]);
     wall(); completion(); atRolls(); coverHTML(data.cover, data.uncovered);
     $('rareinfo').textContent =
       `${data.rare.length} badges are earned by ${data.RARE_MAX.toLocaleString()} numbers or fewer; ` +
@@ -3251,15 +3337,24 @@ function renderCollector(ctx) {
     background:var(--surface-2); border:1px solid var(--border); border-radius:var(--r-sm); }
   #dhist i { flex:1; background:var(--accent); border-radius:1px 1px 0 0; min-height:1px; }
   #dhistax { display:flex; justify-content:space-between; margin-top:.25rem; font-size:.7rem;
-    color:var(--faint); font-family:var(--mono); }`;
+    color:var(--faint); font-family:var(--mono); }
+#nrolls { flex:1; min-width:0; }
+  .slider #nrollsv { flex:0 0 7rem; width:7rem; font-family:var(--mono); text-align:right; }
+.tablewrap { margin-top:1rem; overflow-x:auto; border:1px solid var(--outline); border-radius:var(--r-card); }
+  .pr-table .num { text-align:right; }
+  .pr-table td a { color:var(--prose); text-decoration:none; }
+  .pr-table td a:hover { text-decoration:underline; }
+  @media (max-width:40rem) { .pr-table .wide { display:none; } }
+#dhist { position:relative; height:146px; padding:2.5rem 0 0; }
+  #dhist b { position:absolute; top:0; bottom:0; border-left:1.5px dashed var(--prose); }
+  #dhist b span { position:absolute; top:.2rem; left:.35rem; font-size:.7rem; font-weight:400; white-space:nowrap; color:var(--prose-2); }
+  #dhist b:nth-of-type(2) span { top:1.25rem; }
+  #dhist b:first-of-type { z-index:1; }
+  #dhist b:first-of-type span { background:var(--surface-2); }
+  #dhist i { background:var(--outline-strong); }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>The Collector <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">How many rolls it takes to earn every badge - and how few numbers it would take if you
-    could choose them.</p>
+  ${toolHeader({ title: 'The Collector', lede: `How many rolls it takes to earn every badge, and how few numbers it would take if you could choose them.`, stat: '', label: 'rolls, typically' })}
 
   <div id="page">
     <section class="card">
@@ -3279,9 +3374,9 @@ function renderCollector(ctx) {
         the top: most of the set arrives in the first few hundred rolls, and the last few take longer
         than all the rest put together.</p>
       <div id="curve"></div>
-      <div class="slider"><span class="muted">Rolls</span>
-        <input id="nrolls" type="range" min="0" max="140" value="60">
-        <b id="nrollsv">-</b></div>
+      <div class="lk-slider slider"><label class="muted" for="nrolls">Rolls</label>
+        <input id="nrolls" type="range" min="0" max="140" value="60" aria-label="Number of rolls, log scale">
+        <input id="nrollsv" type="text" inputmode="numeric" autocomplete="off" aria-label="Number of rolls"></div>
       <div class="two">
         <div class="tiles" id="atn"></div>
         <div><h2 class="eyebrow">Probably still missing</h2><div id="missing"></div></div>
@@ -3319,7 +3414,7 @@ ${overlayHTML('Then simulating collections and searching for a covering set.')}`
 const __W = ${JSON.stringify(workerSrc(collectorWorker))};
 (${collectorClient.toString()})(__W, ${JSON.stringify(meta)});`;
 
-  return betaShell({ title: 'RNGdle - The Collector', width: '900px', slug: 'collector', css, body, script });
+  return betaShell({ title: 'RNGdle - The Collector', width: '57rem', slug: 'collector', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -3412,7 +3507,7 @@ function speciesClient(WORKER_SRC, TIERS, META, PAL) {
   // Rank-size on log-log: a straight line here would mean a scale-free population,
   // and the shape it actually has is the finding.
   function zipf(sizes) {
-    const CW = 760, H = 260, M = { l: 52, r: 14, t: 14, b: 34 };
+    const CW = Math.max(300, $('zipf').clientWidth || 760), H = 260, M = { l: 52, r: 14, t: 14, b: 34 };
     const lgR = Math.log10(sizes.length), lgS = Math.log10(sizes[0]);
     const cx = r => M.l + (Math.log10(r) / lgR) * (CW - M.l - M.r);
     const cy = s => H - M.b - (Math.log10(s) / lgS) * (H - M.t - M.b);
@@ -3447,15 +3542,15 @@ function speciesClient(WORKER_SRC, TIERS, META, PAL) {
   }
 
   function top(list) {
-    $('top').innerHTML = list.map((s, i) => {
-      const t = tierOf(s.ep);
-      return `<a class="srow" href="/n/${s.n}">
-        <span class="sr">${i + 1}</span>
-        <span class="sn">${s.n.toLocaleString()}<em>${s.badges} badge${s.badges === 1 ? '' : 's'} · ${fmt(s.ep)} EP</em></span>
-        <span class="pill" style="--tc:${t.accent}">${t.label}</span>
-        <span class="sc">${fmt(s.count)}<i>${(100 * s.count / D.N).toFixed(2)}%</i></span>
-      </a>`;
-    }).join('');
+    const most = list[0].count;
+    $('top').innerHTML = `<table class="pr-table"><thead><tr><th></th><th>Lowest member</th><th colspan="2">Numbers in it</th>
+      <th class="num">EP</th><th class="num wide">Badges</th><th class="wide">Rarity</th></tr></thead><tbody>${list.map((s, i) => {
+        const t = tierOf(s.ep);
+        return `<tr><td class="pr-rank">${i + 1}</td><td class="pr-num"><a href="/n/${s.n}">${s.n.toLocaleString()}</a></td>
+          <td class="num pr-ep">${fmt(s.count)}</td><td class="sbar"><i style="width:${(100 * s.count / most).toFixed(1)}%"></i></td>
+          <td class="num pr-ep">${fmt(s.ep)}</td><td class="num wide">${s.badges}</td>
+          <td class="wide"><span class="pill" style="--tc:${t.accent}">${t.label}</span></td></tr>`;
+      }).join('')}</tbody></table>`;
   }
 
   $('find-form').addEventListener('submit', e => {
@@ -3472,18 +3567,11 @@ function speciesClient(WORKER_SRC, TIERS, META, PAL) {
   function found(m) {
     const others = m.sample.filter(x => x !== m.n);
     $('found').innerHTML = `
-      <div class="fh"><b>${m.n.toLocaleString()}</b> belongs to species
-        <b>#${fmt(m.rank)}</b> of ${fmt(D.total)}</div>
-      <div class="tiles">
-        <div class="stat stat-lg"><span class="k">Numbers like it</span><span class="v">${fmt(m.size)}</span>
-          <span class="sub">${m.size === 1 ? 'one of a kind' : 'share its exact badge set'}</span></div>
-        <div class="stat stat-lg"><span class="k">Share of the range</span><span class="v">${
-          (100 * m.size / D.N).toFixed(m.size < 100 ? 5 : 3)}%</span>
-          <span class="sub">scores exactly this way</span></div>
-      </div>
-      ${others.length ? `<div class="fsame">Same badge set: ${
-        others.map(x => `<a href="/n/${x}">${x.toLocaleString()}</a>`).join(' · ')}${
-        m.size > others.length + 1 ? ` and ${fmt(m.size - others.length - 1)} more` : ''}</div>` : ''}
+      <div class="fh">${m.size === 1 ? `<b>${m.n.toLocaleString()}</b> is one of a kind.`
+        : `<b>${fmt(m.size - 1)}</b> other number${m.size === 2 ? '' : 's'} score exactly like <b>${m.n.toLocaleString()}</b>.`}
+        <span>${m.size === 1 ? 'No other number in the range has its exact badge set.' : `Kind #${fmt(m.rank)} of ${fmt(D.total)} by size.`}</span></div>
+      ${others.length ? `<div class="fsame">${others.map(x => `<a class="an-chip" href="/n/${x}">${x.toLocaleString()}</a>`).join('')}${
+        m.size > others.length + 1 ? `<span>and ${fmt(m.size - others.length - 1)} more</span>` : ''}</div>` : ''}
       <div class="fset"><b>The set itself</b> - ${m.badges.length} badges, ${fmt(m.ep)} EP after
         supersession. This exact combination is what defines the kind.
         <div class="pills">${m.badges.slice().sort((a, b) => META[b][2] - META[a][2]).map(i =>
@@ -3495,6 +3583,7 @@ function speciesClient(WORKER_SRC, TIERS, META, PAL) {
   betaBoot(WORKER_SRC, m => { if (m.type === 'found') found(m); }).then(({ worker, data }) => {
     W = worker; D = data;
     $('page').classList.add('on');
+    $('th-stat').textContent = fmt(data.total);
     const biggest = data.top[0];
     // Number-weighted, not species-weighted: "how many numbers share YOUR badge set"
     // is the question a player has, and it is not the mean species size.
@@ -3514,7 +3603,11 @@ function speciesClient(WORKER_SRC, TIERS, META, PAL) {
         medianShare === 1 ? 'unique' : fmt(medianShare)}</span>
         <span class="sub">${medianShare === 1 ? 'the median number shares with nobody'
           : 'numbers share the median badge set'}</span></div>`;
+    const asked = new URLSearchParams(location.search).get('n');
+    if (/^\d{1,7}$/.test(asked || '')) $('find').value = asked;
+    $('find-form').dispatchEvent(new Event('submit', { cancelable: true }));
     zipf(data.sizes);
+    addEventListener('resize', () => zipf(data.sizes));
     top(data.top);
     $('halfline').textContent =
       `It takes the ${fmt(half)} most common kinds - ${(100 * half / data.total).toFixed(0)}% of them - ` +
@@ -3546,15 +3639,11 @@ function renderSpecies(ctx) {
   .axl { fill:var(--muted); font-size:11px; }
   .cline { fill:none; stroke:var(--accent); stroke-width:1.6; }
 
-  #top { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(300px,100%),1fr)); gap:0 .8rem; }
-  .srow { display:flex; align-items:center; gap:.55rem; padding:.34rem .3rem; text-decoration:none;
-    border-radius:var(--r-sm); color:var(--dim); }
-  .srow:hover { background:var(--surface-2); color:var(--text); }
-  .srow .sr { flex:0 0 1.7rem; font-family:var(--mono); font-size:.72rem; color:var(--faint); }
-  .srow .sn { flex:1; min-width:0; display:flex; flex-direction:column; font-family:var(--mono); font-size:.86rem; }
-  .srow .sn em { font-style:normal; font-size:.7rem; color:var(--faint); font-family:var(--font); }
-  .srow .sc { flex:0 0 auto; text-align:right; font-family:var(--mono); font-size:.8rem; }
-  .srow .sc i { display:block; font-style:normal; font-size:.68rem; color:var(--faint); }
+  #top { overflow-x:auto; border:1px solid var(--outline); border-radius:var(--r-card); }
+  .pr-table .num { text-align:right; }
+  .pr-table .sbar { width:30%; min-width:4.5rem; }
+  .sbar i { display:block; height:.5rem; border-radius:var(--r-pill); background:var(--outline-strong); }
+  @media (max-width:40rem) { .pr-table .wide { display:none; } .pr-table .sbar { min-width:1.75rem; width:1.75rem; } }
 
   #find-form { display:flex; gap:.5rem; margin-bottom:.8rem; }
   #find { flex:1; min-width:0; max-width:16rem; }
@@ -3570,18 +3659,25 @@ function renderSpecies(ctx) {
     border:1px solid color-mix(in srgb, var(--tc) 40%, transparent); white-space:nowrap; }
   .bpill:hover { background:color-mix(in srgb, var(--tc) 26%, var(--surface-2)); }
   .loading { display:flex; align-items:center; gap:.6rem; color:var(--muted); font-size:.86rem; }
-  #halfline { font-size:.86rem; color:var(--dim); margin:.8rem 0 0; }`;
+  #halfline { font-size:.86rem; color:var(--dim); margin:.8rem 0 0; }
+.fh { margin:1rem 0 .75rem; font-size:1.125rem; }
+  .fh span { display:block; margin-top:.15rem; font-size:var(--type-meta-size); color:var(--prose-3); }
+  .fsame { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:0; }
+  .fsame .an-chip { font-family:var(--mono); text-decoration:none; }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Species <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Two numbers with the same badges are the same thing to the scorer. Grouped that way,
-    the range turns into a population.</p>
+  ${toolHeader({ title: 'Species', lede: `Two numbers with the same badges are the same thing to the scorer. Grouped that way, the range turns into a population.`, stat: '', label: 'distinct kinds' })}
 
   <div id="page">
     <div id="stats"></div>
+
+    <section class="card">
+      <h2>Find a number's kind</h2>
+      <p class="small">How many other numbers score exactly the same way, and which ones.</p>
+      <form id="find-form"><input id="find" type="text" inputmode="numeric" value="123456" aria-label="A number from 0 to 1,000,000"
+        autocomplete="off"><button type="submit" class="btn-primary btn-sm">Look up</button></form>
+      <div id="found"></div>
+    </section>
 
     <section class="card">
       <h2>Rank against size</h2>
@@ -3590,14 +3686,6 @@ function renderSpecies(ctx) {
         above it.</p>
       <div id="zipf"></div>
       <p id="halfline"></p>
-    </section>
-
-    <section class="card">
-      <h2>Find a number's kind</h2>
-      <p class="small">How many other numbers score exactly the same way, and which ones.</p>
-      <form id="find-form"><input id="find" type="text" inputmode="numeric" placeholder="e.g. 123456"
-        autocomplete="off"><button type="submit" class="btn-primary btn-sm">Look up</button></form>
-      <div id="found"></div>
     </section>
 
     <section class="card">
@@ -3621,7 +3709,7 @@ ${overlayHTML('Then grouping all 1,000,001 numbers by their exact badge set.')}`
 const __W = ${JSON.stringify(workerSrc(speciesWorker))};
 (${speciesClient.toString()})(__W, ${JSON.stringify(tiers)}, ${JSON.stringify(meta)}, ${JSON.stringify(pal)});`;
 
-  return betaShell({ title: 'RNGdle - Species', width: '900px', slug: 'species', css, body, script });
+  return betaShell({ title: 'RNGdle - Species', width: '57rem', slug: 'species', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -4125,91 +4213,91 @@ function renderProjections(ctx) {
     label: TIER_PALETTE[key].label, accent: TIER_PALETTE[key].accent,
     lo: i === 0 ? 0 : CARD_TIERS[i - 1][0],
   }));
-  const names = ['By value', 'By digits', 'Hilbert', 'Z-order', 'By score'];
+  const names = [['By value', 'Counts left to right, top to bottom'], ['By digits', 'Tens inside tens, so digit patterns repeat'],
+    ['Hilbert', 'Close in value stays close on the map'], ['Z-order', 'Like Hilbert, with jumps'], ['By score', 'Lowest EP first']];
 
   const css = `
-  body { -webkit-user-select:none; user-select:none; }
-  #gl { position:fixed; top:var(--head-h); left:0; width:100%; height:calc(100% - var(--head-h));
-    display:block; cursor:grab; touch-action:none; }
-  #gl:active { cursor:grabbing; }
-  .glass { position:fixed; z-index:5; background:color-mix(in srgb, var(--surface) 88%, transparent); border:1px solid var(--border-2);
-    border-radius:var(--r-card); backdrop-filter:blur(6px); }
-
-  #hud { top:calc(var(--head-h) + 12px); left:12px; width:270px; padding:12px; display:none;
-    flex-direction:column; gap:.7rem; max-height:calc(100vh - var(--head-h) - 24px); overflow:auto; }
-  #hud.on { display:flex; }
-  #hud h1 { font-size:14px; font-weight:650; margin:0; }
-  #hud .sub { font-size:11.5px; color:var(--muted); line-height:1.5; }
-  #hud a.back { font-size:11.5px; color:var(--muted); text-decoration:none; }
-  #hud a.back:hover { color:var(--text); }
-  #layouts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
-  #layouts button { padding:.42rem .5rem; font-size:12px; color:var(--dim);
-    background:var(--surface-2); border-color:var(--border-2); }
-  #layouts button:hover { background:var(--surface-3); }
-  #layouts button.on { background:color-mix(in srgb, var(--hl) 22%, transparent); color:var(--text);
-    border-color:color-mix(in srgb, var(--hl) 50%, transparent); }
-  #hint { font-size:11.5px; color:var(--dim); line-height:1.55; min-height:4.5em;
-    padding-top:.1rem; border-top:1px solid var(--border); }
-  .ctl { display:flex; flex-direction:column; gap:.25rem; }
-  .ctl > span { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); font-weight:600; }
-  .ctl select { width:100%; font-size:12px; padding:.35rem .45rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #fit { font-size:12px; padding:.4rem .5rem; background:var(--surface-2); border-color:var(--border-2); }
-  .badgerow { display:flex; gap:5px; }
-  #badge { flex:1; min-width:0; font-size:12px; padding:.35rem .45rem; background:var(--surface-2);
-    border-color:var(--border-2); }
-  #badgeclear { flex:0 0 auto; padding:.35rem .5rem; font-size:13px; color:var(--muted);
-    background:var(--surface-2); border-color:var(--border-2); }
-  #badgenote { font-size:11px; color:var(--hl-lt); font-family:var(--mono); min-height:1.1em; }
-
-  #read { top:calc(var(--head-h) + 12px); right:12px; width:210px; padding:11px 12px; display:none; flex-direction:column; gap:.3rem; }
+  .tool-header { margin-bottom:2.5rem; }
+  .tool-header h1, .tool-header p { margin-bottom:0; }
+  .gr-map { background:#08090c; }
+  .gr-title b { color:var(--prose); font-weight:600; }
+  .ctl { display:flex; flex-direction:column; gap:.35rem; }
+  .ctl + .ctl, .ctl + .chk { margin-top:1rem; }
+  .ctl > span { font-size:var(--type-meta-size); font-weight:600; color:var(--prose-3); }
+  .ctl > span em { float:right; font-style:normal; font-family:var(--mono); font-weight:400; color:var(--prose-2); }
+  .ctl select, .ctl input { width:100%; }
+  .chk { display:flex; align-items:center; gap:.5rem; font-size:var(--type-ui-size); color:var(--prose-2); cursor:pointer; }
+  .badgerow, #goto { display:flex; gap:.4rem; }
+  .badgerow input, #goto input { flex:1; min-width:0; }
+  #badgenote:empty { display:none; }
+  #badgenote { font-size:var(--type-meta-size); color:var(--prose-2); }
+  .gr-side .card { margin:0; padding:1rem; }
+  #read { position:absolute; top:.75rem; right:.75rem; z-index:5; width:13rem; padding:.75rem; display:none; flex-direction:column; gap:.3rem;
+    background:var(--surface); border:1px solid var(--outline-strong); border-radius:var(--r-card); box-shadow:0 4px 12px rgba(0,0,0,.25); }
   #read.on { display:flex; }
   .rd-top { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.3rem; }
-  .rd-n { font-family:var(--mono); font-size:1.05rem; font-weight:600; letter-spacing:-.02em; }
-  .rd-row { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
-  .rd-row b { font-family:var(--mono); font-weight:600; color:var(--text); }
-  .rd-open { margin-top:.45rem; font-size:11.5px; text-decoration:none; }
+  .rd-n { font-family:var(--mono); font-size:1.05rem; font-weight:600; }
+  .rd-row { display:flex; justify-content:space-between; font-size:var(--type-meta-size); color:var(--prose-2); }
+  .rd-row b { font-family:var(--mono); font-weight:600; color:var(--prose); }
+  .rd-open { margin-top:.4rem; font-size:var(--type-meta-size); }
+  @media (max-width:640px) { .tool-header { margin-bottom:1.5rem; } }
+  .map-actions { display:flex; flex:0 0 auto; gap:.4rem; }
+  .map-actions button { height:2rem; padding:0 .7rem; font-size:var(--type-meta-size); white-space:nowrap; }
+  #layouts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; }
+  #layouts button { padding:.45rem .5rem; font-size:var(--type-meta-size); color:var(--prose-2); }
+  #layouts button.on { background:var(--surface-raised); color:var(--prose); border-color:var(--prose-3); }
+  #hint { margin-top:.75rem; font-size:var(--type-meta-size); color:var(--prose-3); line-height:1.5; }
+#layouts { grid-template-columns:minmax(0,1fr); gap:2px; }
+  #layouts button { display:block; padding:.45rem .6rem; text-align:left; font-size:var(--type-ui-size); font-weight:600; color:var(--prose-2); background:transparent; border-color:transparent; }
+  #layouts button em { display:block; margin-top:.1rem; font-style:normal; font-weight:400; font-size:var(--type-meta-size); color:var(--prose-3); }
+  #layouts button:hover { background:var(--surface-raised); border-color:transparent; }
+  #layouts button.on { color:var(--prose); background:var(--surface-raised); border-color:var(--outline-strong); }
+  #hint[hidden] { display:none; }`;
 
-  #legend { bottom:12px; right:12px; padding:9px 12px; display:flex; flex-wrap:wrap; gap:.35rem .8rem;
-    max-width:min(420px, 60vw); font-size:11.5px; color:var(--dim); }
-  #legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:.35rem; }
-  #help { bottom:12px; left:12px; padding:7px 11px; font-size:11.5px; color:var(--muted); }
-  #help b { color:var(--dim); font-weight:600; }
-  @media (max-width:760px) { #legend, #help { display:none; } #hud { width:220px; } }`;
-
-  const legend = tiers.slice().reverse().map(t =>
-    `<span><i style="background:${t.accent}"></i>${t.label}</span>`).join('');
-
-  const body = `<canvas id="gl"></canvas>
-<div id="hud" class="glass">
-  <div>
-    <h1>Projections <span class="beta-tag">beta</span></h1>
-    <div class="sub">All 1,000,000 numbers, laid out five ways. The layout changes under them,
-      so you can watch where a set of numbers travels.</div>
-    <a class="back" href="/other">&larr; Other tools</a>
-  </div>
-  <div id="layouts">${names.map((n, i) =>
-    `<button type="button" data-l="${i}"${i === 0 ? ' class="on"' : ''}>${n}</button>`).join('')}</div>
-  <div id="hint"></div>
-  <label class="ctl"><span>Colour</span>
-    <select id="mode">
-      <option value="0">Card tier</option>
-      <option value="1">EP</option>
-      <option value="2">Badges earned</option>
-    </select></label>
-  <div class="ctl"><span>Light up a badge</span>
-    <div class="badgerow">
-      <input id="badge" list="badgelist" type="text" placeholder="any badge…" autocomplete="off">
-      <button type="button" id="badgeclear" title="Clear the overlay">&times;</button>
+  const body = `<div class="wrap">
+  <header class="tool-header flex items-start justify-between gap-6">
+    <div class="min-w-0">
+      <h1 class="type-page-title text-prose">Projections</h1>
+      <p class="type-prose mt-2 text-prose-2">The same million numbers arranged five ways. Switch layout and watch where a set of numbers travels.</p>
     </div>
-    <div id="badgenote"></div>
-  </div>
-  <datalist id="badgelist">${LABELS.map(l => `<option value="${esc(l)}"></option>`).join('')}</datalist>
-  <button type="button" id="fit">Fit</button>
+    <div class="shrink-0 text-right">
+      <div class="type-data text-2xl font-bold text-prose">5</div>
+      <div class="type-label text-muted">layouts</div>
+    </div>
+  </header>
+  <section class="gr-layout">
+    <div>
+      <div class="polished-card gr-stage">
+        <div class="gr-stage-head">
+          <div class="gr-title type-ui"><b>Drag</b> to pan, <b>scroll</b> to zoom, <b>click</b> to read a number</div>
+          <div class="map-actions"><button type="button" id="fit">Fit</button></div>
+        </div>
+        <div class="gr-map"><canvas id="gl" aria-label="Every number as one point"></canvas><div id="read"></div></div>
+        <div class="gr-legend-row"><div id="legend" class="gr-legend type-meta">${tiers.slice().reverse().map(t =>
+    `<span><i class="gr-sw" style="background:${t.accent}"></i>${t.label}</span>`).join('')}</div></div>
+      </div>
+    </div>
+    <div id="hud" class="gr-side">
+      <div class="card">
+        <div class="ctl"><span>Layout</span>
+          <div id="layouts">${names.map((n, i) =>
+    `<button type="button" data-l="${i}"${i === 0 ? ' class="on"' : ''}>${n[0]}<em>${n[1]}</em></button>`).join('')}</div></div>
+        <div id="hint" hidden></div>
+      </div>
+      <div class="card">
+        <label class="ctl"><span>Colour</span><select id="mode">
+          <option value="0">Rarity</option><option value="1">EP</option><option value="2">Badges earned</option></select></label>
+      </div>
+      <div class="card">
+          <div class="ctl"><span>Light up a badge</span>
+            <div class="badgerow"><input id="badge" list="badgelist" type="text" placeholder="Any badge…" autocomplete="off" aria-label="Badge to light up">
+              <button type="button" id="badgeclear" aria-label="Clear the badge">&times;</button></div>
+            <div id="badgenote"></div></div>
+          <datalist id="badgelist">${LABELS.map(l => `<option value="${esc(l)}"></option>`).join('')}</datalist>
+        </div>
+    </div>
+  </section>
 </div>
-<div id="read" class="glass"></div>
-<div id="legend" class="glass">${legend}</div>
-<div id="help" class="glass"><b>Drag</b> to pan · <b>Wheel</b> to zoom · <b>Click</b> a point to read it</div>
 ${overlayHTML('Then ranking every number so the by-score layout has somewhere to put them.')}`;
 
   const script = `${BETA_BOOT_JS}
@@ -4217,7 +4305,7 @@ const __W = ${JSON.stringify(workerSrc(projectionsWorker))};
 (${projectionsClient.toString()})(__W, ${JSON.stringify(tiers)}, ${JSON.stringify(LABELS)});`;
 
   return betaShell({
-    title: 'RNGdle - Projections', slug: 'projections', full: true, css, body, script,
+    title: 'RNGdle - Projections', slug: 'projections', width: '73rem', css, body, script,
     viewport: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no',
   });
 }
@@ -4351,18 +4439,19 @@ function anatomyClient(WORKER_SRC) {
     }).sort((a, b) => b.spread - a.spread);
 
     $('panels').innerHTML = rows.map(({ f, buckets, spread }) => {
-      const maxLift = Math.max(...buckets.map(b => b.lift), 1);
+      // Doublings away from the average, clamped at 64x, so one-number groups cannot flatten the rest.
+      const reach = l => 50 * Math.min(1, Math.abs(Math.log2(Math.max(l, 1 / 64))) / 6);
       return `<section class="card panel">
         <h2>${f.label} <em>${spread >= 10 ? Math.round(spread) : spread.toFixed(1)}x spread</em></h2>
         ${f.note ? `<p class="small">${f.note}</p>` : ''}
-        ${buckets.map(b => `<div class="brow${b.thin ? ' thin' : ''}"${
+        <div class="rows"${buckets.length > 12 ? ` tabindex="0" role="group" aria-label="${f.label}, ${buckets.length} rows"` : ''}>${buckets.map(b => `<div class="brow${b.thin ? ' thin' : ''}"${
           b.thin ? ' title="too few numbers to count towards the ranking"' : ''}>
           <span class="bl">${b.lab}</span>
           <span class="bbar"><i class="${b.lift >= 1 ? 'up' : 'dn'}"
-            style="width:${(100 * b.lift / maxLift).toFixed(2)}%"></i></span>
+            style="width:${reach(b.lift).toFixed(2)}%"></i></span>
           <span class="bv">${b.lift >= 10 ? Math.round(b.lift) : b.lift.toFixed(2)}x</span>
           <span class="bn">${compact(b.n)}</span>
-        </div>`).join('')}
+        </div>`).join('')}</div>
       </section>`;
     }).join('');
   }
@@ -4372,10 +4461,9 @@ function anatomyClient(WORKER_SRC) {
   betaBoot(WORKER_SRC).then(({ data }) => {
     D = data;
     $('page').classList.add('on');
-    $('lead').innerHTML = `Every bar is a <b>lift</b>: how a group's average compares with the range as a
-      whole. The mean roll is <b>${fmt(D.mean)} EP</b>, so 2x means that group averages twice that, and
-      1x means the property makes no difference at all. Panels are ordered by how much spread the
-      property produces, so the ones that matter come first.`;
+    $('th-stat').textContent = fmt(D.mean);
+    $('lead').innerHTML = `Each row is a group of numbers. <b>2x</b> means it averages twice the usual ${fmt(D.mean)} EP, and
+      <b>1x</b> means the property makes no difference. The properties that matter most come first.`;
     panels();
   });
 }
@@ -4384,8 +4472,7 @@ function renderAnatomy() {
   const css = `
   #page { display:none; }
   #page.on { display:block; }
-  #lead { font-size:.86rem; color:var(--dim); line-height:1.65; margin-bottom:1.2rem;
-    border-left:3px solid var(--hl); padding-left:.9rem; }
+  #lead { font-size:var(--type-ui-size); color:var(--prose-2); line-height:1.6; margin-bottom:1rem; max-width:72ch; }
   #lead b { color:var(--text); font-weight:600; }
   .bar { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:1rem; }
   .bar label { font-size:.78rem; color:var(--muted); }
@@ -4409,15 +4496,22 @@ function renderAnatomy() {
     font-variant-numeric:tabular-nums; }
   .brow .bn { text-align:right; font-family:var(--mono); font-size:.7rem; color:var(--faint); }
   .brow.thin { opacity:.45; }
-  .brow.thin .bv { color:var(--muted); }`;
+  .brow.thin .bv { color:var(--muted); }
+.brow .bbar { position:relative; border-radius:3px; }
+  .brow .bbar::after { content:''; position:absolute; top:0; bottom:0; left:50%; width:1px; background:var(--prose-3); }
+  .brow .bbar i { position:absolute; top:0; }
+  .brow .bbar i.up { left:50%; background:var(--status-success); }
+  .brow .bbar i.dn { right:50%; background:var(--status-danger); }
+.rows { max-height:20.5rem; overflow-y:auto; scrollbar-width:thin; }
+  .rows[tabindex] { padding-right:.5rem; border-bottom:1px solid var(--outline); }
+.rowkey { margin-left:auto; font-size:var(--type-meta-size); color:var(--prose-3); }
+  .rowkey b, .rowkey i, .rowkey s { margin-left:.8rem; font-family:var(--mono); font-style:normal; font-weight:600; text-decoration:none; color:var(--prose); }
+  .rowkey i { font-weight:400; color:var(--prose-2); }
+  .rowkey s { font-weight:400; opacity:.5; }
+  @media (max-width:860px) { .rowkey { flex-basis:100%; margin-left:0; line-height:1.7; } .rowkey b { margin-left:0; } }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Anatomy <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Which plain properties of a number actually move its score - and which ones sound
-    like they should and do not.</p>
+  ${toolHeader({ title: 'Anatomy', lede: `Which plain properties of a number actually move its score, and which ones sound like they should and do not.`, stat: '', label: 'mean roll EP' })}
 
   <div id="page">
     <div id="lead"></div>
@@ -4427,6 +4521,7 @@ function renderAnatomy() {
         <option value="ep">Mean EP, against the range average</option>
         <option value="top">Chance of a top 1% roll, against 1 in 100</option>
       </select>
+      <span class="rowkey"><b>1.35x</b> against average <i>90.0k</i> numbers in the group <s>12</s> faded: under 1,000 numbers, not ranked</span>
     </div>
     <div id="panels"></div>
   </div>
@@ -4444,7 +4539,7 @@ ${overlayHTML('Then measuring ten plain properties of every number against its s
 const __W = ${JSON.stringify(workerSrc(anatomyWorker))};
 (${anatomyClient.toString()})(__W);`;
 
-  return betaShell({ title: 'RNGdle - Anatomy', width: '1080px', slug: 'anatomy', css, body, script });
+  return betaShell({ title: 'RNGdle - Anatomy', width: '65rem', slug: 'anatomy', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -4495,7 +4590,7 @@ function contactWorker() {
 }
 
 // META[i] = [label, emoji, ep, tier, familyIndex, id]
-function contactClient(WORKER_SRC, META, PAL) {
+function contactClient(WORKER_SRC, META, PAL, FAMS) {
   const B = META.length;
   const $ = id => document.getElementById(id);
   const pctf = p => p === 0 ? '0%' : p >= 1 ? p.toFixed(1) + '%' : p >= 0.01 ? p.toFixed(2) + '%' : p.toFixed(4) + '%';
@@ -4617,13 +4712,22 @@ function contactClient(WORKER_SRC, META, PAL) {
   function render() {
     const q = $('q').value.trim().toLowerCase();
     const list = order().filter(i => !q || META[i][0].toLowerCase().includes(q));
-    $('sheet').innerHTML = list.map(i => `<a class="tile" href="/grid/${META[i][5].toLowerCase()}"
+    const fam = k => k < 0 || k >= list.length ? -2 : META[list[k]][4];
+    const named = sort === 'family' && !q;
+    $('sheet').classList.toggle('named', named);
+    $('sheet').innerHTML = list.map((i, k) => (named ? `<div class="cell-f${fam(k) === fam(k + 1) ? '' : ' last'}"><span class="tf">${
+      fam(k) === fam(k - 1) ? '' : fam(k) < 0 ? 'No family' : FAMS[fam(k)]}</span>` : '') + `<a class="tile" href="/grid/${META[i][5].toLowerCase()}"
       title="${META[i][0]} - ${pctf(100 * TOTAL[i] / N)} of numbers, open on /grid"
       style="--tc:${PAL[META[i][3]]}">
       <canvas width="${T}" height="${T}" data-i="${i}"></canvas>
       <span class="tl">${META[i][1]} ${META[i][0]}</span>
-      <span class="tr">${pctf(100 * TOTAL[i] / N)}</span>
-    </a>`).join('');
+      <span class="tr">${TOTAL[i] < 1000 ? `${TOTAL[i]} number${TOTAL[i] === 1 ? '' : 's'}` : pctf(100 * TOTAL[i] / N)}</span>
+    </a>` + (named ? '</div>' : '')).join('');
+    if (!list.length) {
+      $('sheet').innerHTML = '<div class="none"><p></p><button type="button">Show all badges</button></div>';
+      $('sheet').querySelector('p').textContent = `No badge is called "${$('q').value.trim()}".`;
+      $('sheet').querySelector('button').addEventListener('click', () => { $('q').value = ''; render(); $('q').focus(); });
+    }
     for (const cv of $('sheet').querySelectorAll('canvas')) paint(cv, Number(cv.dataset.i));
     $('count').textContent = list.length === B ? `${B} badges` : `${list.length} of ${B}`;
   }
@@ -4678,15 +4782,20 @@ function renderContact(ctx) {
   .tile canvas { width:100%; height:auto; aspect-ratio:1; display:block; border-radius:var(--r-sm);
     image-rendering:pixelated; background:#0a0b0f; }
   .tl { font-size:.72rem; line-height:1.3; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .tr { font-size:.66rem; color:var(--faint); font-family:var(--mono); }`;
+  .tr { font-size:.66rem; color:var(--faint); font-family:var(--mono); }
+.tl { min-height:2.6em; font-size:.75rem; color:var(--prose); white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+  .tr { font-size:.7rem; color:var(--prose-3); }
+#sheet.named { gap:.75rem .5rem; }
+  .cell-f { display:flex; flex-direction:column; min-width:0; }
+  .cell-f .tile { flex:1; }
+  .tf { position:relative; height:1.5rem; padding-top:.25rem; font-size:.75rem; font-weight:600; line-height:1; white-space:nowrap; color:var(--prose-2); }
+  .tf::before { content:''; position:absolute; top:0; left:0; right:-.5rem; border-top:1px solid var(--outline-strong); }
+  .cell-f.last .tf::before { right:0; }
+.none { grid-column:1 / -1; padding:3rem 1rem; text-align:center; color:var(--prose-2); }
+  .none p { margin:0 0 1rem; }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Contact Sheet <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Every badge's map, all at once. Across is n mod 1000, down is n / 1000 - the same
-    frame as /grid, one hundredth the size.</p>
+  ${toolHeader({ title: 'Contact Sheet', lede: `Every badge's map at once. The last three digits run left to right, the first three top to bottom: the Grid tab, one hundredth the size.`, stat: String(BADGES.length), label: 'badges' })}
 
   <div id="page">
     <div class="bar">
@@ -4727,9 +4836,9 @@ ${overlayHTML('Then reducing all 233 badge maps to thumbnails.')}`;
 
   const script = `${BETA_BOOT_JS}
 const __W = ${JSON.stringify(workerSrc(contactWorker))};
-(${contactClient.toString()})(__W, ${JSON.stringify(meta)}, ${JSON.stringify(pal)});`;
+(${contactClient.toString()})(__W, ${JSON.stringify(meta)}, ${JSON.stringify(pal)}, ${JSON.stringify(ctx.FAMILY_NAMES)});`;
 
-  return betaShell({ title: 'RNGdle - Contact Sheet', width: '1180px', slug: 'contact', css, body, script });
+  return betaShell({ title: 'RNGdle - Contact Sheet', width: '73rem', slug: 'contact', css, body, script });
 }
 
 
@@ -4780,6 +4889,7 @@ function collectionClient(META, TIERS, PAL) {
     return all.sort((a, b) => META[b][2] - META[a][2] || a - b);   // rarity
   }
 
+  const m3 = i => META[i][3];
   function render() {
     const got = [], missing = [];
     for (let i = 0; i < B; i++) (have[i] ? got : missing).push(i);
@@ -4828,8 +4938,16 @@ function collectionClient(META, TIERS, PAL) {
       <div class="stat stat-lg"><span class="k">Still missing</span><span class="v">${missing.length}</span>
         <span class="sub">${missing.filter(i => META[i][6] < 0.001).length} of them one-in-a-million</span></div>`;
 
+    $('tiers').innerHTML = TIERS.map(t => {
+      const all = META.map((m, i) => i).filter(i => m3(i) === t.label.toLowerCase());
+      const n = all.filter(i => have[i]).length;
+      return `<div class="trow"><span class="pill" style="--tc:${t.accent}">${t.label}</span>
+        <span class="tbar"><i style="width:${(100 * n / (all.length || 1)).toFixed(1)}%;background:${t.accent}"></i></span>
+        <span class="tv">${n}<em> / ${all.length}</em></span></div>`;
+    }).join('');
     $('who').innerHTML = `<span class="wn">${who}</span><span class="wr">${fmt(rolls)} rolls scored</span>`;
     $('out').classList.add('on');
+    $('th-stat').textContent = got.length + ' / ' + B;
   }
 
   async function analyse(nums, label) {
@@ -4841,6 +4959,7 @@ function collectionClient(META, TIERS, PAL) {
     for (const n of valid) for (const i of eng.computeLean(n).earned) have[i] = 1;
     rolls = valid.length; who = label;
     $('msg').innerHTML = '';
+    $('out').classList.remove('blank');
     render();
   }
 
@@ -4863,6 +4982,10 @@ function collectionClient(META, TIERS, PAL) {
   });
   $('group').addEventListener('change', e => { group = e.target.value; if (have) render(); });
 
+  // Something to look at before the first lookup: the whole set, none of it collected.
+  have = new Uint8Array(B);
+  render();
+  $('out').classList.add('blank');
   const u = new URLSearchParams(location.search).get('u');
   if (u) { $('user').value = u; $('user-form').dispatchEvent(new Event('submit')); }
 }
@@ -4924,31 +5047,49 @@ function renderCollection(ctx) {
   .mrow .ml em { font-style:normal; font-size:.72rem; color:var(--faint); font-family:var(--mono); }
   .mrow .mv { flex:0 0 auto; text-align:right; font-family:var(--mono); font-size:.78rem;
     color:var(--hl-lt); font-variant-numeric:tabular-nums; }
-  .mrow .mv i { display:block; font-style:normal; font-size:.68rem; color:var(--faint); }`;
+  .mrow .mv i { display:block; font-style:normal; font-size:.68rem; color:var(--faint); }
+.ask { margin-bottom:1.5rem; }
+  #user-form, .pasteform { display:flex; align-items:flex-start; gap:.5rem; }
+  #user-form button, #paste-go { margin:0; flex:0 0 auto; height:2.5rem; }
+  #user, #paste { flex:1; min-width:0; height:2.5rem; font-family:var(--font); font-size:var(--type-ui-size); }
+.blankhead { display:none; margin:1.5rem 0 .75rem; font-size:var(--type-body-size); }
+  .blankhead span { display:block; margin-top:.25rem; font-size:var(--type-meta-size); font-weight:400; color:var(--prose-3); text-transform:none; }
+  #out.blank .blankhead { display:block; }
+  #out.blank :is(#who, #stats, #tiers, .bar, .two) { display:none; }
+#grid { grid-template-columns:repeat(auto-fill, minmax(min(9.5rem,100%),1fr)); gap:.4rem; }
+  .cb { padding:.4rem .55rem; border-radius:6px; font-size:.78rem; line-height:1.25; opacity:1; color:var(--prose-2); background:transparent; border-style:dashed; border-color:var(--outline-strong); }
+  .cb .ce { filter:grayscale(1); opacity:.7; }
+  .cb.on { border-style:solid; color:var(--prose); }
+  .cb.on .ce { filter:none; opacity:1; }
+  .cb .cn { white-space:normal; }
+#tiers { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(22rem,100%),1fr)); gap:.6rem 2rem; margin-bottom:1.5rem; }
+  .trow { display:grid; grid-template-columns:6.2rem 1fr 4.2rem; align-items:center; gap:.75rem; }
+  .trow .pill { text-align:center; }
+  .tbar { height:.5rem; border-radius:var(--r-pill); background:var(--surface-raised); overflow:hidden; }
+  .tbar i { display:block; height:100%; }
+  .trow .tv { text-align:right; font-family:var(--mono); font-size:.85rem; font-weight:600; }
+  .trow .tv em { font-style:normal; font-weight:400; color:var(--prose-3); }`;
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Your Collection <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
-  <p class="tag">Which of the 233 badges you have, which you do not, and how long the ones you are
-    missing would realistically take.</p>
+  ${toolHeader({ title: 'Your Collection', lede: `Which of the 233 badges you have, which you do not, and how long the ones you are missing would realistically take.`, stat: '', label: 'collected' })}
 
-  <section class="card">
-    <div class="inputs">
-      <div><label for="user">rngdle player</label>
-        <form id="user-form"><input id="user" type="text" placeholder="username" autocomplete="off">
-          <button type="submit" class="btn-primary btn-sm">Look up</button></form></div>
-      <div><label for="paste">or paste rolls</label>
-        <textarea id="paste" placeholder="123456, 696969, 100000"></textarea>
-        <button type="button" id="paste-go" class="btn-sm">Score them</button></div>
+  <section class="ask">
+    <div class="lk-inputs">
+      <form id="user-form"><label class="sr-only" for="user">RNGdle username</label>
+        <input id="user" type="text" placeholder="RNGdle username" autocomplete="off" spellcheck="false">
+        <button type="submit" class="btn-primary">Look up</button></form>
+      <div class="pasteform"><label class="sr-only" for="paste">Rolls to score</label>
+        <textarea id="paste" rows="1" placeholder="or paste rolls: 8008, 696969" spellcheck="false"></textarea>
+        <button type="button" id="paste-go">Score them</button></div>
     </div>
     <div id="msg"></div>
   </section>
 
   <div id="out">
+    <h2 class="blankhead">All 233 badges <span>Look up a player to see which ones they have.</span></h2>
     <div id="who"></div>
     <div id="stats"></div>
+    <section class="card" id="tiers" aria-label="Progress by rarity"></section>
 
     <div class="bar">
       <label for="group">Order</label>
@@ -4984,7 +5125,7 @@ function renderCollection(ctx) {
   const script = `(${collectionClient.toString()})(${JSON.stringify(meta)}, ${JSON.stringify(tiers)},
   ${JSON.stringify(pal)});`;
 
-  return betaShell({ title: 'RNGdle - Your Collection', width: '1080px', slug: 'collection', css, body, script });
+  return betaShell({ title: 'RNGdle - Your Collection', width: '65rem', slug: 'collection', css, body, script });
 }
 
 // ---------------------------------------------------------------------------
@@ -5558,7 +5699,46 @@ function renderBoxes(ctx, shared) {
     padding:.3rem .45rem; line-height:0; }
   .gc-ft .ico svg { width:1rem; height:1rem; }
   .gc-ft .ico.done { color:var(--ok); border-color:color-mix(in srgb, var(--ok) 45%, transparent); }
-  #gal-msg { margin:.9rem 0 0; }`;
+  #gal-msg { margin:.9rem 0 0; }
+.topline { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.5rem; }
+  #roll { display:inline-flex; padding:.5rem; }
+  #read { margin:0; padding:0; border:0; font-size:var(--type-ui-size); }
+  .switches { display:flex; flex-wrap:wrap; gap:.5rem; margin-left:auto; }
+  .seg button.on { background:var(--surface-raised); color:var(--prose); }
+  .picks { margin-top:1rem; padding-top:1rem; border-top:1px solid var(--outline-subtle); }
+.picks { display:grid; gap:.6rem; }
+  .pickset { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+  .pickset > span { flex:0 0 9rem; font-size:var(--type-meta-size); color:var(--prose-3); }
+  .pick::before { content:''; width:.7rem; height:.7rem; border:1px solid var(--outline-strong); border-radius:3px; }
+  .pick.on { border-color:var(--prose-3); background:var(--surface-raised); }
+  .pick.on::before { background:var(--prose); border-color:var(--prose); }
+  .srcnote { font-style:normal; font-weight:400; font-size:var(--type-meta-size); color:var(--prose-3); text-transform:none; }
+  @media (max-width:640px) { .pickset > span { flex-basis:100%; } }
+.dials { display:flex; flex-direction:column; gap:1.25rem; }
+  .dials fieldset { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:.75rem 1rem; margin:0; padding:0; border:0; }
+  .dials legend { padding:0 0 .5rem; font-size:var(--type-ui-size); font-weight:600; color:var(--prose); }
+  .dial > label { display:flex; justify-content:space-between; text-transform:none; letter-spacing:0; font-size:var(--type-meta-size); font-weight:400; color:var(--prose-2); }
+  .dials .swatches { grid-template-columns:repeat(7, minmax(0,1fr)); gap:.5rem; }
+  .swatches .dial > label { justify-content:center; font-size:.7rem; }
+  .swatches .dial input[type=color] { height:2.25rem; }
+  .checks { grid-column:1 / -1; display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:.4rem 1rem; }
+.dz > :last-child { position:sticky; top:1rem; }
+  @media (max-width:780px) { .dz > :last-child { display:contents; } .dstage { order:-1; position:sticky; top:0; z-index:12; } }
+.codehd { display:flex; align-items:center; justify-content:space-between; margin:1rem 0 .5rem; }
+  .codehd h3 { margin:0; font-size:var(--type-ui-size); font-weight:600; }
+  #ed-out { white-space:pre-wrap; overflow-wrap:anywhere; }
+#gal { gap:1rem; }
+  .gc { padding:1rem; }
+  .gc-stage { order:-1; min-height:8.5rem; }
+  .gc-note { flex:1; color:var(--prose-2); }
+  .gc-ft { margin-top:auto; }
+  .galend { display:flex; justify-content:center; margin-top:1rem; }
+  .galend button { padding:.6rem 1.5rem; }
+  .seg button.on { background:var(--surface-raised); color:var(--prose); }
+.startrow { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin-bottom:1.25rem; }
+  .startrow > span { flex-basis:100%; font-size:var(--type-ui-size); font-weight:600; }
+  #d-presets { display:contents; }
+  .edbtns.quiet { margin-left:-.75rem; }`;
 
   // Unfurl metadata for a shared rarity. Crawlers do not run JavaScript, so this has
   // to be in the served HTML - which it is, because the worker renders the page.
@@ -5595,27 +5775,23 @@ function renderBoxes(ctx, shared) {
   </section>` : '';
 
   const body = `<div class="wrap">
-  <div class="tool-head">
-    <h1>Box Lab <span class="beta-tag">beta</span></h1>
-    <a class="tool-back" href="/other">&larr; Other tools</a>
-  </div>
+  ${toolHeader({ title: 'Box Lab', lede: `Every coloured box rngdle draws, with your number in all of them, then the same box in words and colours of your own.`, stat: '', label: 'EP' })}
 ${banner}
 
   <section class="card">
-    <div class="bar">
-      <div class="fld"><label for="n">Number</label>
-        <input id="n" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"
-               maxlength="7" value="25891" aria-label="Number from 0 to 1,000,000"></div>
-      <div class="fld"><button id="roll" class="btn-sm" type="button">Roll</button></div>
-      <div class="fld"><label>Theme</label>
-        <div class="seg" id="theme"><button type="button" data-v="light">Light</button
-          ><button type="button" data-v="dark" class="on">Dark</button></div></div>
-      <div class="fld"><label>Faint effects</label>
-        <div class="seg" id="amp"><button type="button" data-v="0" class="on">As shipped</button
-          ><button type="button" data-v="1">Amplify</button></div></div>
+    <div class="topline">
+      <div class="nb-numform"><label class="sr-only" for="n">Number from 0 to 1,000,000</label>
+        <input id="n" class="nb-num" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="7" value="25891">
+        <button id="roll" type="button" aria-label="Random roll" title="Random roll"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="12" height="12" x="2" y="10" rx="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01M10 14h.01M15 6h.01M18 9h.01"/></svg></button></div>
+      <div id="read"></div>
+      <div class="switches">
+        <div class="seg" id="theme" role="group" aria-label="Preview theme"><button type="button" data-v="light">Light</button
+          ><button type="button" data-v="dark" class="on">Dark</button></div>
+        <div class="seg" id="amp" role="group" aria-label="Faint effects"><button type="button" data-v="0" class="on" title="Effects at their real strength">As shipped</button
+          ><button type="button" data-v="1" title="Faint effects made easier to see">Amplify</button></div>
+      </div>
     </div>
     <div class="picks" id="picks"></div>
-    <div id="read"></div>
   </section>
 
   <div id="rows"></div>
@@ -5627,95 +5803,68 @@ ${banner}
 
     <div class="dz">
       <div>
-        <div class="dials">
-          <div class="dial wide"><label for="d-word">Rarity name</label>
-            <input id="d-word" type="text" maxlength="18" value="LEGENDARY" autocomplete="off"></div>
-          <div class="dial"><label for="d-from">Gradient start</label>
-            <input id="d-from" type="color" value="#fde68a"></div>
-          <div class="dial"><label for="d-via">Gradient middle</label>
-            <input id="d-via" type="color" value="#fffbeb"></div>
-          <div class="dial"><label for="d-to">Gradient end</label>
-            <input id="d-to" type="color" value="#fde68a"></div>
-          <div class="dial"><label for="d-bd">Border</label>
-            <input id="d-bd" type="color" value="#f59e0b"></div>
-          <div class="dial"><label for="d-ink">Digits</label>
-            <input id="d-ink" type="color" value="#78350f"></div>
-          <div class="dial"><label for="d-glow">Glow</label>
-            <input id="d-glow" type="color" value="#f59e0b"></div>
-          <div class="dial"><label for="d-size">Glow size <span class="val" id="d-size-v"></span></label>
-            <input id="d-size" type="range" min="0" max="60" step="1" value="18"></div>
-          <div class="dial"><label for="d-alpha">Glow strength <span class="val" id="d-alpha-v"></span></label>
-            <input id="d-alpha" type="range" min="0" max="100" step="1" value="35"></div>
-          <div class="dial"><label for="d-lo">From EP</label>
-            <input id="d-lo" type="number" min="0" step="1" value="500000"></div>
-          <div class="dial"><label for="d-sparkles">Sparkles <span class="val" id="d-sparkles-v"></span></label>
-            <input id="d-sparkles" type="range" min="0" max="14" step="1" value="0"></div>
-          <div class="dial"><label for="d-spark">Sparkle colour</label>
-            <input id="d-spark" type="color" value="#ffffff"></div>
-          <div class="dial check"><input id="d-spark-shadow" type="checkbox">
-            <label for="d-spark-shadow">Sparkle drop shadow</label></div>
-          <div class="dial check"><input id="d-spill" type="checkbox">
-            <label for="d-spill">Particles escape the box</label></div>
-          <div class="dial"><label for="d-radius">Corner radius <span class="val" id="d-radius-v"></span></label>
-            <input id="d-radius" type="range" min="0" max="28" step="1" value="12"></div>
-          <div class="dial"><label for="d-border">Border width <span class="val" id="d-border-v"></span></label>
-            <input id="d-border" type="range" min="0" max="8" step="1" value="3"></div>
-          <div class="dial"><label for="d-angle">Gradient angle <span class="val" id="d-angle-v"></span></label>
-            <input id="d-angle" type="range" min="0" max="360" step="5" value="135"></div>
-          <div class="dial"><label for="d-shape">Particle shape</label>
-            <select id="d-shape">
-              <option value="star">Sparkle</option>
-              <option value="star5">Five-point star</option>
-              <option value="diamond">Diamond</option>
-              <option value="dot">Dot</option>
-              <option value="ring">Ring</option>
-              <option value="plus">Plus</option>
-              <option value="heart">Heart</option>
-              <option value="hexagon">Hexagon</option>
-              <option value="shard">Shard</option>
-              <option value="confetti">Confetti</option>
-            </select></div>
-          <div class="dial"><label for="d-motion">Particle motion</label>
-            <select id="d-motion">
-              <option value="twinkle">Twinkle</option>
-              <option value="rise">Rise</option>
-              <option value="fall">Fall</option>
-              <option value="orbit">Orbit</option>
-              <option value="spin">Spin</option>
-              <option value="burst">Confetti burst</option>
-            </select></div>
-          <div class="dial"><label for="d-breathe">Breathing <span class="val" id="d-breathe-v"></span></label>
-            <input id="d-breathe" type="range" min="0" max="80" step="1" value="30"></div>
-          <div class="dial"><label for="d-ink-style">Digits</label>
-            <select id="d-ink-style">
-              <option value="solid">Solid</option>
-              <option value="gradient">Gradient fill</option>
-              <option value="outline">Outlined</option>
-            </select></div>
-          <div class="dial check"><input id="d-shim" type="checkbox" checked>
-            <label for="d-shim">Shimmer sweep</label></div>
-          <div class="dial check"><input id="d-holo" type="checkbox">
-            <label for="d-holo">Holographic sheen</label></div>
-          <div class="dial check"><input id="d-ring" type="checkbox">
-            <label for="d-ring">Spinning border</label></div>
-          <div class="dial check"><input id="d-pulse" type="checkbox">
-            <label for="d-pulse">Pulsing glow</label></div>
-        </div>
-        <div class="edbtns" id="d-presets">
-          <button type="button" class="btn-sm" data-preset="ember">Ember</button>
-          <button type="button" class="btn-sm" data-preset="ice">Ice</button>
-          <button type="button" class="btn-sm" data-preset="void">Void</button>
-          <button type="button" class="btn-sm" data-preset="bubblegum">Bubblegum</button>
-        </div>
-        <div class="edbtns">
+        <div class="startrow"><span>Start from</span>
+          <div id="d-presets">
+            <button type="button" class="btn-sm" data-preset="ember">Ember</button>
+            <button type="button" class="btn-sm" data-preset="ice">Ice</button>
+            <button type="button" class="btn-sm" data-preset="void">Void</button>
+            <button type="button" class="btn-sm" data-preset="bubblegum">Bubblegum</button>
+          </div>
           <button type="button" class="btn-sm" id="d-random">Randomise</button>
-          <button type="button" class="btn-sm" id="d-reseed">Rescatter sparkles</button>
-          <button type="button" class="btn-sm" id="d-reset">Reset</button>
-          <button type="button" class="btn-sm" id="ed-copy">Copy as CSS</button>
+        </div>
+        <div class="dials">
+          <fieldset><legend>Name</legend>
+            <div class="dial"><label for="d-word">Rarity</label><input id="d-word" type="text" maxlength="18" value="LEGENDARY" autocomplete="off"></div>
+            <div class="dial"><label for="d-lo">Starts at EP</label><input id="d-lo" type="number" min="0" step="1" value="500000"></div>
+          </fieldset>
+          <fieldset class="swatches"><legend>Colours</legend>
+            <div class="dial"><input id="d-from" type="color" value="#fde68a"><label for="d-from">Start</label></div>
+            <div class="dial"><input id="d-via" type="color" value="#fffbeb"><label for="d-via">Middle</label></div>
+            <div class="dial"><input id="d-to" type="color" value="#fde68a"><label for="d-to">End</label></div>
+            <div class="dial"><input id="d-bd" type="color" value="#f59e0b"><label for="d-bd">Border</label></div>
+            <div class="dial"><input id="d-ink" type="color" value="#78350f"><label for="d-ink">Digits</label></div>
+            <div class="dial"><input id="d-glow" type="color" value="#f59e0b"><label for="d-glow">Glow</label></div>
+            <div class="dial"><input id="d-spark" type="color" value="#ffffff"><label for="d-spark">Particles</label></div>
+          </fieldset>
+          <fieldset><legend>Shape and glow</legend>
+            <div class="dial"><label for="d-angle">Gradient angle <span class="val" id="d-angle-v"></span></label><input id="d-angle" type="range" min="0" max="360" step="5" value="135"></div>
+            <div class="dial"><label for="d-radius">Corner radius <span class="val" id="d-radius-v"></span></label><input id="d-radius" type="range" min="0" max="28" step="1" value="12"></div>
+            <div class="dial"><label for="d-border">Border width <span class="val" id="d-border-v"></span></label><input id="d-border" type="range" min="0" max="8" step="1" value="3"></div>
+            <div class="dial"><label for="d-size">Glow size <span class="val" id="d-size-v"></span></label><input id="d-size" type="range" min="0" max="60" step="1" value="18"></div>
+            <div class="dial"><label for="d-alpha">Glow strength <span class="val" id="d-alpha-v"></span></label><input id="d-alpha" type="range" min="0" max="100" step="1" value="35"></div>
+            <div class="dial"><label for="d-ink-style">Digit style</label><select id="d-ink-style">
+              <option value="solid">Solid</option><option value="gradient">Gradient fill</option><option value="outline">Outlined</option></select></div>
+          </fieldset>
+          <fieldset><legend>Particles</legend>
+            <div class="dial"><label for="d-shape">Shape</label><select id="d-shape">
+              <option value="star">Sparkle</option><option value="star5">Five-point star</option><option value="diamond">Diamond</option>
+              <option value="dot">Dot</option><option value="ring">Ring</option><option value="plus">Plus</option><option value="heart">Heart</option>
+              <option value="hexagon">Hexagon</option><option value="shard">Shard</option><option value="confetti">Confetti</option></select></div>
+            <div class="dial"><label for="d-motion">Movement</label><select id="d-motion">
+              <option value="twinkle">Twinkle</option><option value="rise">Rise</option><option value="fall">Fall</option>
+              <option value="orbit">Orbit</option><option value="spin">Spin</option><option value="burst">Confetti burst</option></select></div>
+            <div class="dial"><label for="d-sparkles">How many <span class="val" id="d-sparkles-v"></span></label><input id="d-sparkles" type="range" min="0" max="14" step="1" value="0"></div>
+            <div class="checks">
+              <div class="dial check"><input id="d-spark-shadow" type="checkbox"><label for="d-spark-shadow">Drop shadow</label></div>
+              <div class="dial check"><input id="d-spill" type="checkbox"><label for="d-spill">Can leave the box</label></div></div>
+          </fieldset>
+          <fieldset><legend>Motion</legend>
+            <div class="dial"><label for="d-breathe">Breathing <span class="val" id="d-breathe-v"></span></label><input id="d-breathe" type="range" min="0" max="80" step="1" value="30"></div>
+            <div class="checks">
+              <div class="dial check"><input id="d-shim" type="checkbox" checked><label for="d-shim">Shimmer</label></div>
+              <div class="dial check"><input id="d-holo" type="checkbox"><label for="d-holo">Holographic</label></div>
+              <div class="dial check"><input id="d-ring" type="checkbox"><label for="d-ring">Spinning border</label></div>
+              <div class="dial check"><input id="d-pulse" type="checkbox"><label for="d-pulse">Pulsing glow</label></div></div>
+          </fieldset>
+        </div>
+        <div class="edbtns quiet">
+          <button type="button" class="btn-sm btn-ghost" id="d-reseed">Rescatter particles</button>
+          <button type="button" class="btn-sm btn-ghost" id="d-reset">Reset</button>
         </div>
       </div>
       <div>
         <div class="dstage" id="d-stage"></div>
+        <div class="codehd"><h3>CSS</h3><button type="button" class="btn-sm" id="ed-copy">Copy</button></div>
         <pre id="ed-out"></pre>
         <p class="small" id="ed-note"></p>
       </div>
@@ -5745,9 +5894,9 @@ ${banner}
       <div class="seg" id="gsort"><button type="button" data-v="hot" class="on">Hot</button
         ><button type="button" data-v="new">Newest</button
         ><button type="button" data-v="top">Most hearted</button></div>
-      <button type="button" class="btn-sm" id="gal-more">Load more</button>
     </div>
     <div id="gal"></div>
+    <div class="galend"><button type="button" id="gal-more">Load more</button></div>
     <p class="small" id="gal-msg"></p>
   </section>
 
@@ -5758,7 +5907,7 @@ ${banner}
 
   return betaShell({
     title: shared ? `RNGdle - ${esc(shared.name)}` : 'RNGdle - Box Lab',
-    width: '1180px', slug: 'boxes', css, body, script, head,
+    width: '73rem', slug: 'boxes', css, body, script, head,
   });
 }
 
@@ -5992,7 +6141,7 @@ function boxesClient(TIERS, STYLES, ALIGNED, SCORE, SHARED) {
   function paintRows() {
     $('rows').innerHTML = STYLES.filter(s => S.on.has(s.key)).map(s =>
       '<section class="srow"><h2>' + esc(s.name) +
-        ' <i class="tag-src ' + s.src + '">' + s.src + '</i></h2>' +
+        ' <i class="srcnote">' + (s.src === 'prod' ? 'on RNGdle today' : 'experiment') + '</i></h2>' +
       (s.note ? '<p class="small">' + s.note + '</p>' : '') +
       stripHTML(s.key) +
       '</section>').join('') ||
@@ -6003,6 +6152,7 @@ function boxesClient(TIERS, STYLES, ALIGNED, SCORE, SHARED) {
     if (!S.data) { $('read').innerHTML = '<span>Scoring&hellip;</span>'; return; }
     const list = tierList();
     const t = list[landing(list)] || { word: '-', colour: 'var(--muted)' };
+    $('th-stat').textContent = fmt(S.data.totalEP);
     const top = S.data.badges.slice(0, 8).map(b => b.emoji).join(' ');
     $('read').innerHTML =
       '<span>Score <b>' + fmt(S.data.totalEP) + '</b> EP</span>' +
@@ -6132,15 +6282,17 @@ function boxesClient(TIERS, STYLES, ALIGNED, SCORE, SHARED) {
   }
 
   // --- wiring --------------------------------------------------------------
-  $('picks').innerHTML = STYLES.map(s =>
-    '<button type="button" class="pick' + (S.on.has(s.key) ? ' on' : '') + '" data-k="' + s.key + '">' +
-    esc(s.name) + ' <i class="tag-src ' + s.src + '">' + s.src + '</i></button>').join('');
+  $('picks').innerHTML = [['prod', 'On RNGdle today'], ['lab', 'Experiments']].map(([src, label]) =>
+    '<div class="pickset" role="group" aria-label="' + label + '"><span>' + label + '</span>' + STYLES.filter(s => s.src === src).map(s =>
+      '<button type="button" class="pick' + (S.on.has(s.key) ? ' on' : '') + '" data-k="' + s.key + '" aria-pressed="' + S.on.has(s.key) + '">' +
+      esc(s.name) + '</button>').join('') + '</div>').join('');
   $('picks').addEventListener('click', e => {
     const b = e.target.closest('.pick');
     if (!b) return;
     const k = b.dataset.k;
     if (S.on.has(k)) S.on.delete(k); else S.on.add(k);
     b.classList.toggle('on', S.on.has(k));
+    b.setAttribute('aria-pressed', S.on.has(k));
     paintRows();
   });
 
